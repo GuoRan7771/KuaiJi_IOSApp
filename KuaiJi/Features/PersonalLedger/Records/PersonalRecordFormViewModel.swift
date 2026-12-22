@@ -237,32 +237,35 @@ final class PersonalRecordFormViewModel: ObservableObject {
                                                  attachmentPath: original?.attachmentPath,
                                                  displayCurrency: showFXField ? amountCurrency : (keepsForeignInfo ? original?.displayCurrency : nil),
                                                  fxRate: showFXField ? fxRate : (keepsForeignInfo ? original?.fxRate : nil))
-            _ = try store.saveTransaction(input)
+            // 记录、汇率和手续费一次存完：不会只记下一半，也不会重试时重复记
+            try store.write {
+                try store.saveTransaction(input)
+                if let fxRate {
+                    try store.rememberExchangeRate(fxRate, from: amountCurrency, to: account.currency)
+                }
+                if showFXField, feeValue > 0, editingRecord == nil {
+                    let previousCategory = store.safeLastUsedCategoryKey()
+                    let feeNote: String
+                    if note.isEmpty {
+                        feeNote = L.personalConversionFeeNote.localized
+                    } else {
+                        feeNote = note + " · " + L.personalConversionFeeNote.localized
+                    }
+                    let feeInput = PersonalTransactionInput(kind: .fee,
+                                                            accountId: account.remoteId,
+                                                            categoryKey: store.safeDefaultFeeCategoryKey() ?? "fees",
+                                                            amount: feeValue,
+                                                            occurredAt: occurredAt,
+                                                            note: feeNote,
+                                                            displayCurrency: nil,
+                                                            fxRate: nil)
+                    try store.saveTransaction(feeInput)
+                    try store.updatePreferences { prefs in
+                        prefs.lastUsedCategoryKey = previousCategory
+                    }
+                }
+            }
             hasSaved = true
-            if let fxRate {
-                try store.rememberExchangeRate(fxRate, from: amountCurrency, to: account.currency)
-            }
-            if showFXField, feeValue > 0, editingRecord == nil {
-                let previousCategory = store.safeLastUsedCategoryKey()
-                let feeNote: String
-                if note.isEmpty {
-                    feeNote = L.personalConversionFeeNote.localized
-                } else {
-                    feeNote = note + " · " + L.personalConversionFeeNote.localized
-                }
-                let feeInput = PersonalTransactionInput(kind: .fee,
-                                                        accountId: account.remoteId,
-                                                        categoryKey: store.safeDefaultFeeCategoryKey() ?? "fees",
-                                                        amount: feeValue,
-                                                        occurredAt: occurredAt,
-                                                        note: feeNote,
-                                                        displayCurrency: nil,
-                                                        fxRate: nil)
-                _ = try store.saveTransaction(feeInput)
-                try store.updatePreferences { prefs in
-                    prefs.lastUsedCategoryKey = previousCategory
-                }
-            }
             return true
         } catch {
             errorMessage = error.localizedDescription

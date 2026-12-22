@@ -386,6 +386,8 @@ struct PersonalRecordFormView: View {
     @State private var selectedSharedLedgerId: UUID?
     @State private var pendingSharedDraft: SharedExpenseDraft?
     @State private var showCategoryMappingAlert = false
+    /// 个人账本已记好、只差共享账本：看完提示就关掉表单，留着会让人再记一笔
+    @State private var closesAfterError = false
     private let lastSaveAndShareLedgerKey = "personal.lastSaveAndShareLedgerId"
 
     var body: some View {
@@ -531,6 +533,9 @@ struct PersonalRecordFormView: View {
             }
         }
         .errorAlert($viewModel.errorMessage)
+        .onChange(of: viewModel.errorMessage) { _, message in
+            if closesAfterError, message == nil { onDone() }
+        }
         .alert(L.personalCategoryMappingTitle.localized, isPresented: $showCategoryMappingAlert) {
             Button(L.ok.localized, role: .cancel) { }
         } message: {
@@ -622,7 +627,13 @@ struct PersonalRecordFormView: View {
                 _ = try validatedSharedTarget(ledgerId: ledgerId, draft: draft)
                 let success = await viewModel.submit()
                 guard success else { return }
-                try shareToSharedLedger(ledgerId: ledgerId, draft: draft, config: configuration)
+                do {
+                    try shareToSharedLedger(ledgerId: ledgerId, draft: draft, config: configuration)
+                } catch {
+                    closesAfterError = true
+                    viewModel.errorMessage = L.personalSaveAndShareSharedFailed.localized
+                    return
+                }
                 rememberLastSaveAndShareLedger(ledgerId)
                 onDone()
             } catch {
@@ -669,17 +680,19 @@ struct PersonalRecordFormView: View {
         let trimmedNote = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmedNote.isEmpty ? L.defaultUntitledExpense.localized : trimmedNote
 
-        manager.addExpense(ledgerId: ledgerId,
-                           payerId: config.payerId,
-                           title: title,
-                           amount: draft.amount,
-                           currency: draft.currency,
-                           date: draft.occurredAt,
-                           category: draft.category,
-                           note: draft.note,
-                           splitStrategy: config.splitStrategy,
-                           includePayer: config.includePayer,
-                           participants: config.participants)
+        let saved = manager.addExpense(ledgerId: ledgerId,
+                                       payerId: config.payerId,
+                                       title: title,
+                                       amount: draft.amount,
+                                       currency: draft.currency,
+                                       date: draft.occurredAt,
+                                       category: draft.category,
+                                       note: draft.note,
+                                       splitStrategy: config.splitStrategy,
+                                       includePayer: config.includePayer,
+                                       participants: config.participants,
+                                       alertsOnFailure: false)
+        guard saved else { throw SaveToSharedError.dataUnavailable }
 
         // Ensure shared ledger UI refreshes immediately
         appRootViewModel.loadFromPersistence()

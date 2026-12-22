@@ -186,11 +186,13 @@ final class PersonalTransferFormViewModel: ObservableObject {
                                               feeAmount: feeAmount,
                                               feeCurrency: nil,
                                               feeSide: feeAmount == nil ? nil : selectedFeeSide)
-            _ = try store.saveTransfer(input)
-            hasSaved = true
-            if let from = currentFromAccount(), let to = currentToAccount() {
-                try store.rememberExchangeRate(fxRate, from: from.currency, to: to.currency)
+            try store.write {
+                try store.saveTransfer(input)
+                if let from = currentFromAccount(), let to = currentToAccount() {
+                    try store.rememberExchangeRate(fxRate, from: from.currency, to: to.currency)
+                }
             }
+            hasSaved = true
             return true
         } catch {
             errorMessage = error.localizedDescription

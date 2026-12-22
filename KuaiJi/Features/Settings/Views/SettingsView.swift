@@ -399,15 +399,17 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
         .sheet(isPresented: $showingProfileEdit) {
             if let currentUser = viewModel.getCurrentUser() {
                 ProfileEditView(currentUser: currentUser) { name, emoji, currency in
-                    viewModel.updateUserProfile(name: name, emoji: emoji, currency: currency)
+                    guard viewModel.updateUserProfile(name: name, emoji: emoji, currency: currency) else { return false }
                     // 与启动时的同步一致：个人账本主币种跟随个人资料币种，立即生效
                     try? personalLedgerRoot.store.updatePreferences { prefs in
                         prefs.primaryDisplayCurrency = currency
                     }
                     personalSettingsViewModel.reloadFromStore()
+                    return true
                 }
             }
         }
+        .errorAlert($personalSettingsViewModel.lastError)
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
         .sheet(isPresented: $showingGuide) {
@@ -574,7 +576,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             pendingImportURL = nil
         } catch {
             alertTitle = L.settingsImportError.localized
-            alertMessage = error.localizedDescription
+            alertMessage = error.localizedDescription + "\n\n" + L.settingsImportDataUnchanged.localized
             showingAlert = true
             pendingImportURL = nil
         }

@@ -31,14 +31,14 @@ struct EditFriendSheet<Model: FriendListViewModelProtocol>: View {
 private struct FriendFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let title: String
-    private let onSave: (String, String, CurrencyCode) -> Void
+    private let onSave: (String, String, CurrencyCode) -> Bool
     @State private var name: String
     @State private var selectedCurrency: CurrencyCode
     @State private var selectedEmoji: String
     @State private var showAllEmojis = false
 
     init(title: String, name: String = "", emoji: String? = nil, currency: CurrencyCode,
-         onSave: @escaping (String, String, CurrencyCode) -> Void) {
+         onSave: @escaping (String, String, CurrencyCode) -> Bool) {
         self.title = title
         self.onSave = onSave
         _name = State(initialValue: name)
@@ -95,8 +95,7 @@ private struct FriendFormSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L.save.localized) {
-                        onSave(name, selectedEmoji, selectedCurrency)
-                        dismiss()
+                        if onSave(name, selectedEmoji, selectedCurrency) { dismiss() }
                     }
                     .tint(Color.appTextPrimary)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -190,8 +189,7 @@ struct CreateLedgerSheet: View {
                     Button(L.createLedgerCreate.localized) {
                         var memberIds = Array(selectedMemberIds)
                         memberIds.append(viewModel.currentUser.id)
-                        viewModel.createLedger(name: ledgerName, memberIds: memberIds, currency: selectedCurrency)
-                        dismiss()
+                        if viewModel.createLedger(name: ledgerName, memberIds: memberIds, currency: selectedCurrency) { dismiss() }
                     }
                     .disabled(ledgerName.isEmpty || selectedMemberIds.count < 1)
                 }
@@ -205,14 +203,14 @@ struct CreateLedgerSheet: View {
 struct ProfileEditView: View {
     @Environment(\.dismiss) private var dismiss
     let currentUser: UserProfile
-    let onSave: (String, String, CurrencyCode) -> Void
+    let onSave: (String, String, CurrencyCode) -> Bool
     
     @State private var name: String
     @State private var selectedEmoji: String
     @State private var selectedCurrency: CurrencyCode
     @State private var showAllEmojis = false
 
-    init(currentUser: UserProfile, onSave: @escaping (String, String, CurrencyCode) -> Void) {
+    init(currentUser: UserProfile, onSave: @escaping (String, String, CurrencyCode) -> Bool) {
         self.currentUser = currentUser
         self.onSave = onSave
         _name = State(initialValue: currentUser.name)
@@ -305,8 +303,7 @@ struct ProfileEditView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L.save.localized) {
-                        onSave(name, selectedEmoji, selectedCurrency)
-                        dismiss()
+                        if onSave(name, selectedEmoji, selectedCurrency) { dismiss() }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

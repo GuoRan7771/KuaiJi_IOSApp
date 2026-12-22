@@ -46,6 +46,7 @@
 - `KuaiJi/Shared/Foundation/AppSchema.swift`: The full list of SwiftData models. Register new models here only (app, preview, and tests all use it).
 - `KuaiJi/Shared/Foundation/CSVFile.swift`: The only place that writes CSV (quoting, BOM, formula guard, file names).
 - `KuaiJi/Shared/UI/ShareSheet.swift`: Presents the system share sheet for a file.
+- `KuaiJi/Shared/UI/SaveFailureAlert.swift`: The "couldn't save" alert, shown above any sheet when `.persistentDataSaveFailed` is posted.
 - `KuaiJi/Shared/UI/AvatarEmojiPicker.swift`: Avatar emoji list, grid, and full picker (onboarding, profile, friends).
 - `KuaiJi/Shared/UI/View+FormHelpers.swift`: `decimalInput`, `errorAlert`, and `saveToolbar`; use these instead of repeating the code in each form.
 - `KuaiJi/Shared/Localization/`: Locale preference and localization key access.
@@ -75,6 +76,9 @@
 - Never assume a 1:1 exchange rate: `PersonalLedgerStore.exchangeRate(from:to:)` returns nil when unknown, and the user must enter it.
 - Deleting an account deletes its records and transfers but keeps the other account's balance; the UI offers archiving first.
 - A friend who is still a member of a ledger cannot be deleted.
+- Every write in `PersistentDataManager` goes through its `save()` helper: on failure it rolls back, alerts the user, and returns false. Forms close only when the write returned true.
+- Every write in `PersonalLedgerStore` goes through `write { }`: it saves once at the end and rolls everything back on any error. Wrap several store calls that belong to one user action in one `store.write { }`; never call `context.save()` directly.
+- Importing a backup deletes and inserts in one save (`importSharedData(_:alongside:)` + `PersonalLedgerStore.stageImport`). Never call `save()` in between, or a failure loses the old data.
 - The current user is identified by the `currentUserRemoteId` default, not by creation order.
 
 ## Refactor Rules

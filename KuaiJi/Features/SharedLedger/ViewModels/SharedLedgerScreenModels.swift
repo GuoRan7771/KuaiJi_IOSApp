@@ -45,8 +45,8 @@ final class LedgerListScreenModel: ObservableObject, LedgerListViewModelProtocol
             .store(in: &cancellables)
     }
 
-    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) {
-        root?.createLedger(name: name, memberIds: memberIds, currency: currency)
+    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) -> Bool {
+        root?.createLedger(name: name, memberIds: memberIds, currency: currency) ?? false
     }
 
     func deleteLedger(id: UUID) {
@@ -80,12 +80,12 @@ final class FriendListScreenModel: ObservableObject, FriendListViewModelProtocol
             .store(in: &cancellables)
     }
 
-    func addFriend(named name: String, emoji: String?, currency: CurrencyCode) {
-        root?.addFriend(named: name, emoji: emoji, currency: currency)
+    func addFriend(named name: String, emoji: String?, currency: CurrencyCode) -> Bool {
+        root?.addFriend(named: name, emoji: emoji, currency: currency) ?? false
     }
     
-    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> Bool {
-        return root?.addFriendFromQRCode(userId: userId, named: name, emoji: emoji, currency: currency) ?? false
+    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> QRCodeFriendResult {
+        return root?.addFriendFromQRCode(userId: userId, named: name, emoji: emoji, currency: currency) ?? .failed
     }
 
     func deleteFriend(id: UUID) {
@@ -96,8 +96,8 @@ final class FriendListScreenModel: ObservableObject, FriendListViewModelProtocol
         root?.dataManager?.ledgerNames(withMember: id) ?? []
     }
 
-    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?) {
-        root?.updateFriend(id: id, name: name, currency: currency, emoji: emoji)
+    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?) -> Bool {
+        root?.updateFriend(id: id, name: name, currency: currency, emoji: emoji) ?? false
     }
 }
 
@@ -402,11 +402,9 @@ final class ExpenseFormScreenModel: ObservableObject, ExpenseFormViewModelProtoc
         return true
     }
 
-    func saveDraft() {
+    func saveDraft() -> Bool {
         applySplitConfiguration()
-        guard let root else { return }
-        guard !draft.participantShares.isEmpty else { return }
-        root.addExpense(from: draft, to: ledgerId)
+        return root?.addExpense(from: draft, to: ledgerId) ?? false
     }
 
     private func applySplitConfiguration() {

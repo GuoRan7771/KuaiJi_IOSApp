@@ -313,9 +313,9 @@ struct ExpenseFormHost: View {
                             // 先验证，验证通过才保存
                             // 连点两次「保存」不能记两笔
                             if !hasSaved, viewModel.validateSplitAmounts() {
-                                hasSaved = true
-                                viewModel.saveDraft()
-                                dismiss()
+                                hasSaved = viewModel.saveDraft()
+                                // 没存上时留在表单里，填好的内容还在，可以直接重试
+                                if hasSaved { dismiss() }
                             }
                             // 如果验证失败，validationError 会自动显示在UI上
                         }

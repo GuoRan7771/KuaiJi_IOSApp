@@ -130,10 +130,7 @@ final class PersonalCategorySettingsViewModel: ObservableObject {
 
     func delete(id: UUID, reassignTo newKey: String? = nil) {
         do {
-            if let newKey = newKey {
-                try store.reassignTransactions(fromCategoryId: id, toCategoryKey: newKey)
-            }
-            try store.deleteCategory(id: id)
+            try store.deleteCategory(id: id, reassigningTo: newKey)
             rebuild()
         } catch {
             lastError = error.localizedDescription

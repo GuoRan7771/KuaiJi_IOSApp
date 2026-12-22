@@ -133,25 +133,25 @@ struct SyncEngine {
             return result
         }
 
-        // 0. 与发送方互加/更新好友（如果不是自己）
-        if syncPackage.senderUserId != currentUser.userId {
-            let senderExists = dataManager.allFriends.contains { $0.userId == syncPackage.senderUserId }
-            // 使用对方提供的资料；若缺失币种则回退为本机当前用户币种
-            let senderCurrency = syncPackage.senderCurrency ?? currentUser.currency
-            let didAddOrUpdate = dataManager.addFriendFromQRCode(
-                userId: syncPackage.senderUserId,
-                name: syncPackage.senderName,
-                emoji: syncPackage.senderAvatarEmoji,
-                currency: senderCurrency
-            )
-            if didAddOrUpdate && !senderExists {
-                result.addedFriends += 1
-            }
-        }
-        
         // 支出批量写入，结束后统一保存刷新一次；已存在的支出 ID 只查询一次
         var existingExpenseIds = dataManager.allExpenseIds()
-        dataManager.performSyncBatch {
+        let allSaved = dataManager.performSyncBatch {
+            // 0. 与发送方互加/更新好友（如果不是自己）
+            if syncPackage.senderUserId != currentUser.userId {
+                let senderExists = dataManager.allFriends.contains { $0.userId == syncPackage.senderUserId }
+                // 使用对方提供的资料；若缺失币种则回退为本机当前用户币种
+                let senderCurrency = syncPackage.senderCurrency ?? currentUser.currency
+                let didAddOrUpdate = dataManager.addFriendFromQRCode(
+                    userId: syncPackage.senderUserId,
+                    name: syncPackage.senderName,
+                    emoji: syncPackage.senderAvatarEmoji,
+                    currency: senderCurrency
+                ) == .saved
+                if didAddOrUpdate && !senderExists {
+                    result.addedFriends += 1
+                }
+            }
+
             for syncLedger in syncPackage.ledgers {
                 // 检查账本是否包含当前用户（使用 userId 字符串比较）
                 let includesCurrentUser = syncLedger.members.contains { $0.userId == currentUser.userId }
@@ -175,7 +175,7 @@ struct SyncEngine {
                         name: member.name,
                         emoji: member.avatarEmoji,
                         currency: member.currency
-                    )
+                    ) == .saved
                     if didAddOrUpdate && !friendExists {
                         result.addedFriends += 1
                         friendsAdded = true
@@ -230,7 +230,8 @@ struct SyncEngine {
             }
         }
         
-        return result
+        // 有内容没存上时，上面的计数不可信；再同步一次会补齐缺少的部分
+        return allSaved ? result : SyncResult(saveFailed: true)
     }
     
     // MARK: - 私有辅助方法

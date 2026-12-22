@@ -39,6 +39,7 @@ enum PersonalLedgerError: LocalizedError {
     case exchangeRateRequired(from: CurrencyCode, to: CurrencyCode)
     case invalidFeeSide
     case invalidFeeCurrency
+    case saveFailed
 
     var errorDescription: String? {
         switch self {
@@ -58,6 +59,7 @@ enum PersonalLedgerError: LocalizedError {
         case let .exchangeRateRequired(from, to): return L.errorFXRateRequired.localized(from.rawValue, to.rawValue)
         case .invalidFeeSide: return "Fee side is required when fee exists".localized
         case .invalidFeeCurrency: return "Fee currency does not match account".localized
+        case .saveFailed: return L.saveErrorMessage.localized
         }
     }
 }

@@ -618,6 +618,12 @@ Utilisé pour comparer les changements de revenus/dépenses entre la période ac
 "createLedger.noFriends" = "Aucun ami pour l’instant. Ajoutez-en un dans Amis : un registre nécessite au moins une autre personne.";
 "storage.warning.title" = "Impossible d’ouvrir vos données";
 "storage.warning.message" = "Vos données existantes n’ont pas été supprimées, mais ce que vous saisissez maintenant ne sera pas enregistré. Quittez puis rouvrez l’app. Si le problème persiste, redémarrez l’appareil ou mettez l’app à jour.";
+"save.error.title" = "Échec de l’enregistrement";
+"save.error.message" = "Votre dernière modification n’a pas été enregistrée. Réessayez. Si le problème persiste, vérifiez l’espace de stockage disponible.";
+"settings.importInvalidFile" = "Cette sauvegarde ne contient aucun profil et ne peut pas être importée.";
+"settings.importDataUnchanged" = "Vos données existantes n’ont pas changé.";
+"personal.saveAndShare.sharedFailed" = "Enregistré dans vos comptes personnels, mais pas dans le compte partagé. Ajoutez-y cette dépense vous-même.";
+"sync.errorSaveFailed" = "Certaines données reçues n’ont pas été enregistrées. Vérifiez l’espace de stockage, puis relancez la synchronisation.";
 "support.loadFailed" = "Impossible de charger les prix pour le moment. Réessayez plus tard.";
 "support.retry" = "Réessayer";
 "qrcode.cameraDenied" = "Autorisez l’accès à l’appareil photo dans Réglages pour scanner les codes QR.";

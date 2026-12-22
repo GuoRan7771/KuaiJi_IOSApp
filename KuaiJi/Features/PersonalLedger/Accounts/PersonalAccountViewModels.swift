@@ -81,6 +81,7 @@ final class PersonalAccountsViewModel: ObservableObject {
             do {
                 try store.reorderAccounts(idsInDisplayOrder: newList.map { $0.id })
             } catch {
+                await refresh()
                 lastError = error.localizedDescription
             }
         }

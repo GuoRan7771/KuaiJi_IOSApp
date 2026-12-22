@@ -10,6 +10,24 @@ import SwiftUI
 
 extension PersonalLedgerStore {
     func clearAllPersonalData() throws {
+        try write {
+            try deleteAllRecords()
+            // 偏好对象可能已被共享账本侧的清理（导入/抹掉全部）删除，先取回有效对象再修改
+            let prefs = getPreferences()
+            prefs.lastUsedAccountId = nil
+            prefs.lastUsedCategoryKey = nil
+            prefs.defaultFeeCategoryKey = nil
+            prefs.fxRates = [:]
+            prefs.systemCategoryColors = [:]
+            prefs.hiddenSystemCategoryKeys = []
+        }
+        try refreshCustomCategories()
+        try refreshAccounts()
+        try refreshTemplates()
+    }
+
+    /// 删除记录、转账、账户、模板和自定义分类，但不保存。
+    private func deleteAllRecords() throws {
         let templates = try context.fetch(FetchDescriptor<PersonalRecordTemplate>())
         for template in templates {
             context.delete(template)
@@ -30,18 +48,6 @@ extension PersonalLedgerStore {
         for account in accounts {
             context.delete(account)
         }
-        // 偏好对象可能已被共享账本侧的清理（导入/抹掉全部）删除，先取回有效对象再修改
-        let prefs = getPreferences()
-        prefs.lastUsedAccountId = nil
-        prefs.lastUsedCategoryKey = nil
-        prefs.defaultFeeCategoryKey = nil
-        prefs.fxRates = [:]
-        prefs.systemCategoryColors = [:]
-        prefs.hiddenSystemCategoryKeys = []
-        try context.save()
-        try refreshCustomCategories()
-        try refreshAccounts()
-        try refreshTemplates()
     }
 
     /// 个人账本数据被外部直接删除（如抹掉全部数据、导入旧版共享备份）后调用，
@@ -89,24 +95,28 @@ extension PersonalLedgerStore {
         return snapshot
     }
 
-    func importSnapshot(_ snapshot: PersonalLedgerSnapshot) throws {
-        try clearAllPersonalData()
-
-        try updatePreferences { prefs in
-            prefs.primaryDisplayCurrency = snapshot.preferences.primaryDisplayCurrency
-            prefs.fxSource = snapshot.preferences.fxSource
-            prefs.defaultFXRate = snapshot.preferences.defaultFXRate
-            prefs.fxRates = snapshot.preferences.fxRates
-            prefs.defaultFXPrecision = snapshot.preferences.defaultFXPrecision
-            prefs.countFeeInStats = snapshot.preferences.countFeeInStats
-            prefs.lastUsedAccountId = snapshot.preferences.lastUsedAccountId
-            prefs.lastUsedCategoryKey = snapshot.preferences.lastUsedCategoryKey
-            prefs.defaultFeeCategoryKey = snapshot.preferences.defaultFeeCategoryKey
-            prefs.defaultConversionFee = snapshot.preferences.defaultConversionFee
-            prefs.lastBackupAt = snapshot.preferences.lastBackupAt
-            prefs.systemCategoryColors = snapshot.preferences.systemCategoryColors
-            prefs.hiddenSystemCategoryKeys = snapshot.preferences.hiddenSystemCategoryKeys
+    /// 把备份里的个人账本放进数据库，但不保存：要和共享账本的部分一次存完，失败才能整体撤回。
+    /// 保存后调用 `reloadAfterExternalChange()`。
+    func stageImport(_ snapshot: PersonalLedgerSnapshot) throws {
+        try deleteAllRecords()
+        for prefs in try context.fetch(FetchDescriptor<PersonalPreferences>()) {
+            context.delete(prefs)
         }
+
+        let prefs = PersonalPreferences(primaryDisplayCurrency: snapshot.preferences.primaryDisplayCurrency)
+        prefs.fxSource = snapshot.preferences.fxSource
+        prefs.defaultFXRate = snapshot.preferences.defaultFXRate
+        prefs.fxRates = snapshot.preferences.fxRates
+        prefs.defaultFXPrecision = snapshot.preferences.defaultFXPrecision
+        prefs.countFeeInStats = snapshot.preferences.countFeeInStats
+        prefs.lastUsedAccountId = snapshot.preferences.lastUsedAccountId
+        prefs.lastUsedCategoryKey = snapshot.preferences.lastUsedCategoryKey
+        prefs.defaultFeeCategoryKey = snapshot.preferences.defaultFeeCategoryKey
+        prefs.defaultConversionFee = snapshot.preferences.defaultConversionFee
+        prefs.lastBackupAt = snapshot.preferences.lastBackupAt
+        prefs.systemCategoryColors = snapshot.preferences.systemCategoryColors
+        prefs.hiddenSystemCategoryKeys = snapshot.preferences.hiddenSystemCategoryKeys
+        context.insert(prefs)
 
         for account in snapshot.accounts {
             let model = PersonalAccount(
@@ -195,10 +205,5 @@ extension PersonalLedgerStore {
             )
             context.insert(model)
         }
-
-        try context.save()
-        try refreshAccounts()
-        try refreshCustomCategories()
-        try refreshTemplates()
     }
 }

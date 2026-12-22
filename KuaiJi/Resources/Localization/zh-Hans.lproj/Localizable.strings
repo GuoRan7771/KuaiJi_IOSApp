@@ -606,6 +606,12 @@
 "createLedger.noFriends" = "还没有朋友。请先到「朋友」里添加，至少选一位才能创建账本。";
 "storage.warning.title" = "无法打开你的数据";
 "storage.warning.message" = "原来的数据没有被删除，但现在记的账不会保存。请先退出并重新打开 app；如果仍然出现，请重启手机或更新 app。";
+"save.error.title" = "没有保存成功";
+"save.error.message" = "刚才的改动没有保存下来，请再试一次。如果仍然失败，请检查手机的剩余存储空间。";
+"settings.importInvalidFile" = "这份备份里没有用户资料，无法导入。";
+"settings.importDataUnchanged" = "你原来的数据没有变化。";
+"personal.saveAndShare.sharedFailed" = "个人账本已经记好，但没能记入共享账本。请到共享账本里补记这一笔。";
+"sync.errorSaveFailed" = "收到的数据没有全部保存，请检查剩余存储空间后再同步一次。";
 "support.loadFailed" = "暂时无法加载价格，请稍后再试。";
 "support.retry" = "重试";
 "qrcode.cameraDenied" = "请在系统设置里允许使用相机，才能扫描二维码。";

@@ -60,6 +60,7 @@ final class PersonalLedgerSettingsViewModel: ObservableObject {
                 prefs.fxRates = parsedRates
             }
         } catch {
+            reloadFromStore()
             lastError = error.localizedDescription
         }
     }

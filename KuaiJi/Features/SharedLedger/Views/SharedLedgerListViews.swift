@@ -61,13 +61,13 @@ struct FriendListHost: View {
                 QRCodeScannerView { userData in
                     // 将扫描到的朋友信息添加到朋友列表
                     // 如果朋友已存在，会自动更新其最新信息
-                    let success = viewModel.addFriendFromQRCode(
+                    let result = viewModel.addFriendFromQRCode(
                         userId: userData.userId,
                         named: userData.name,
                         emoji: userData.emoji,
                         currency: CurrencyCode(rawValue: userData.currency) ?? rootViewModel.currentUser.currency
                     )
-                    if !success { duplicateMessage = L.qrcodeCannotAddSelf.localized }
+                    if result == .isCurrentUser { duplicateMessage = L.qrcodeCannotAddSelf.localized }
                 }
             }
             .alert(L.qrcodeAlertTitle.localized, isPresented: $showingDuplicateAlert) {

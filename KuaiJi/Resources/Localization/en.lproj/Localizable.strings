@@ -618,6 +618,12 @@ Used to compare income/expense changes between the current and previous periods.
 "createLedger.noFriends" = "No friends yet. Add one under Friends first; a ledger needs at least one other person.";
 "storage.warning.title" = "Couldn’t Open Your Data";
 "storage.warning.message" = "Your existing data has not been deleted, but anything you enter now will not be saved. Quit and reopen the app. If this continues, restart your device or update the app.";
+"save.error.title" = "Couldn’t Save";
+"save.error.message" = "Your last change was not saved. Please try again. If it keeps failing, check your device’s free storage.";
+"settings.importInvalidFile" = "This backup contains no user profile and can’t be imported.";
+"settings.importDataUnchanged" = "Your existing data has not changed.";
+"personal.saveAndShare.sharedFailed" = "Saved to your personal ledger, but not to the shared ledger. Please add this expense there yourself.";
+"sync.errorSaveFailed" = "Some of the received data was not saved. Check your free storage, then sync again.";
 "support.loadFailed" = "Prices can’t be loaded right now. Please try again later.";
 "support.retry" = "Try Again";
 "qrcode.cameraDenied" = "Allow camera access in Settings to scan QR codes.";

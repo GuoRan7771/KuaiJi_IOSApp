@@ -16,7 +16,8 @@ protocol LedgerListViewModelProtocol: ObservableObject {
     var archivedLedgers: [LedgerSummaryViewData] { get }
     var availableMembers: [MemberSummaryViewData] { get }
     var currentUser: MemberSummaryViewData { get }
-    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode)
+    /// 返回 false 表示没有存上（提示已经弹出），表单应当留着让用户重试；下面的保存方法相同。
+    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) -> Bool
     func deleteLedger(id: UUID)
     func archiveLedger(id: UUID)
     func unarchiveLedger(id: UUID)
@@ -56,19 +57,19 @@ protocol ExpenseFormViewModelProtocol: ObservableObject {
     func selectHelpPayPayer(id: UUID)
     func selectBeneficiary(id: UUID)
     func regeneratePreview()
-    func saveDraft()
+    func saveDraft() -> Bool
     func validateSplitAmounts() -> Bool  // 新增：验证分账金额
 }
 
 @MainActor
 protocol FriendListViewModelProtocol: ObservableObject {
     var friends: [MemberSummaryViewData] { get }
-    func addFriend(named name: String, emoji: String?, currency: CurrencyCode)
-    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> Bool
+    func addFriend(named name: String, emoji: String?, currency: CurrencyCode) -> Bool
+    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> QRCodeFriendResult
     func deleteFriend(id: UUID)
     /// 这位朋友还在哪些账本里；不为空时不能删除。
     func ledgerNames(withFriend id: UUID) -> [String]
-    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?)
+    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?) -> Bool
 }
 
 @MainActor
@@ -76,7 +77,7 @@ protocol SettingsViewModelProtocol: ObservableObject {
     func clearAllData()
     func eraseAbsolutelyAll()
     func getCurrentUser() -> UserProfile?
-    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode)
+    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) -> Bool
     func exportFullData(personalStore: PersonalLedgerStore, visibility: FeatureVisibilitySnapshot) -> URL?
     func importFullData(from url: URL, personalStore: PersonalLedgerStore) throws -> FeatureVisibilitySnapshot?
 }

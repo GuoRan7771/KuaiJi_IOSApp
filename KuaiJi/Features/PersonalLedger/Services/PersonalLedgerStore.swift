@@ -32,12 +32,42 @@ final class PersonalLedgerStore: ObservableObject {
         try refreshTemplates()
     }
 
+    // MARK: - 保存
+
+    private var writeDepth = 0
+
+    /// 所有改动都走这里：做完一次存好；中途出错或没存进去就整个撤回，用户重试时不会记成两笔。
+    /// 可以嵌套，几步操作包在一起时只在最外层保存一次。
+    func write<T>(_ changes: () throws -> T) throws -> T {
+        writeDepth += 1
+        defer { writeDepth -= 1 }
+        do {
+            let result = try changes()
+            if writeDepth == 1 {
+                do {
+                    try context.save()
+                } catch {
+                    debugLog("❌ 个人账本保存失败:", error)
+                    throw PersonalLedgerError.saveFailed
+                }
+            }
+            return result
+        } catch {
+            if writeDepth == 1 {
+                context.rollback()
+                try? reloadAfterExternalChange()
+            }
+            throw error
+        }
+    }
+
     // MARK: - Preferences
 
     func updatePreferences(_ block: (PersonalPreferences) -> Void) throws {
-        ensurePreferencesConsistency()
-        block(preferences)
-        try context.save()
+        try write {
+            ensurePreferencesConsistency()
+            block(preferences)
+        }
         objectWillChange.send()
     }
 
@@ -56,28 +86,22 @@ final class PersonalLedgerStore: ObservableObject {
 
     /// 在可能被外部数据清理后，确保 preferences 始终存在且为有效对象
     private func ensurePreferencesConsistency() {
-        do {
-            var descriptor = FetchDescriptor<PersonalPreferences>()
-            descriptor.fetchLimit = 1
-            if let existing = try context.fetch(descriptor).first {
-                // 如果当前持有的引用不一致或已失效，则用数据库中的有效对象替换
-                if existing.remoteId != preferences.remoteId {
-                    preferences = existing
-                }
-            } else {
-                // 已被清空，重建一份
-                let prefs = PersonalPreferences(primaryDisplayCurrency: recoveryDefaultCurrency)
-                context.insert(prefs)
-                try context.save()
-                preferences = prefs
+        var descriptor = FetchDescriptor<PersonalPreferences>()
+        descriptor.fetchLimit = 1
+        if let existing = try? context.fetch(descriptor).first {
+            // 如果当前持有的引用不一致或已失效，则用数据库中的有效对象替换
+            if existing.remoteId != preferences.remoteId || preferences.modelContext == nil {
+                preferences = existing
             }
-        } catch {
-            // 兜底：若获取失败则尝试重建
-            let prefs = PersonalPreferences(primaryDisplayCurrency: recoveryDefaultCurrency)
-            context.insert(prefs)
-            try? context.save()
-            preferences = prefs
+            return
         }
+        // 已被清空，重建一份。正在进行的改动会连它一起保存，不能提前存
+        let prefs = PersonalPreferences(primaryDisplayCurrency: recoveryDefaultCurrency)
+        context.insert(prefs)
+        if writeDepth == 0 {
+            try? context.save()
+        }
+        preferences = prefs
     }
 
     // MARK: - Safe accessors for preferences
@@ -182,32 +206,33 @@ final class PersonalLedgerStore: ObservableObject {
         guard !trimmedSymbol.isEmpty else { throw PersonalLedgerError.categoryRequired }
         let resolvedHex = input.color.toHexRGB() ?? Color.appBrand.toHexRGB() ?? "FF7F50"
 
-        let category: PersonalCategoryDefinition
-        if let id = input.id, let existing = try findCategory(by: id) {
-            category = existing
-        } else {
-            let sortIndex = input.sortIndex ?? ((customCategories.filter { $0.kind == input.kind }.map(\.sortIndex).max() ?? -1) + 1)
-            category = PersonalCategoryDefinition(key: UUID().uuidString,
-                                                  name: trimmedName,
-                                                  kind: input.kind,
-                                                  systemImage: trimmedSymbol,
-                                                  colorHex: resolvedHex,
-                                                  mappedSystemCategory: input.mappedSystemCategory,
-                                                  sortIndex: sortIndex)
-            context.insert(category)
-        }
+        let category = try write {
+            let category: PersonalCategoryDefinition
+            if let id = input.id, let existing = try findCategory(by: id) {
+                category = existing
+            } else {
+                let sortIndex = input.sortIndex ?? ((customCategories.filter { $0.kind == input.kind }.map(\.sortIndex).max() ?? -1) + 1)
+                category = PersonalCategoryDefinition(key: UUID().uuidString,
+                                                      name: trimmedName,
+                                                      kind: input.kind,
+                                                      systemImage: trimmedSymbol,
+                                                      colorHex: resolvedHex,
+                                                      mappedSystemCategory: input.mappedSystemCategory,
+                                                      sortIndex: sortIndex)
+                context.insert(category)
+            }
 
-        category.name = trimmedName
-        category.kind = input.kind
-        category.systemImage = trimmedSymbol
-        category.colorHex = resolvedHex
-        category.mappedSystemCategory = input.mappedSystemCategory
-        if let sortIndex = input.sortIndex {
-            category.sortIndex = sortIndex
+            category.name = trimmedName
+            category.kind = input.kind
+            category.systemImage = trimmedSymbol
+            category.colorHex = resolvedHex
+            category.mappedSystemCategory = input.mappedSystemCategory
+            if let sortIndex = input.sortIndex {
+                category.sortIndex = sortIndex
+            }
+            category.updatedAt = Date.now
+            return category
         }
-        category.updatedAt = Date.now
-
-        try context.save()
         try refreshCustomCategories()
         objectWillChange.send()
         return category
@@ -223,15 +248,16 @@ final class PersonalLedgerStore: ObservableObject {
         let predicate = #Predicate<PersonalTransaction> { $0.categoryKey == oldKey }
         let descriptor = FetchDescriptor<PersonalTransaction>(predicate: predicate)
         let transactions = try context.fetch(descriptor)
-        for transaction in transactions {
-            transaction.categoryKey = newKey
-            transaction.updatedAt = Date.now
+        try write {
+            for transaction in transactions {
+                transaction.categoryKey = newKey
+                transaction.updatedAt = Date.now
+            }
+            for template in recordTemplates where template.categoryKey == oldKey {
+                template.categoryKey = newKey
+                template.updatedAt = Date.now
+            }
         }
-        for template in recordTemplates where template.categoryKey == oldKey {
-            template.categoryKey = newKey
-            template.updatedAt = Date.now
-        }
-        try context.save()
         objectWillChange.send()
     }
 
@@ -240,23 +266,23 @@ final class PersonalLedgerStore: ObservableObject {
         return try transactionCount(forCategoryKey: category.key)
     }
 
-    func reassignTransactions(fromCategoryId id: UUID, toCategoryKey newKey: String) throws {
+    /// 删除自定义分类；给了 `newKey` 时，原来归在它下面的记录和模版一起改过去。
+    func deleteCategory(id: UUID, reassigningTo newKey: String? = nil) throws {
         guard let category = try findCategory(by: id) else { return }
-        try reassignTransactions(from: category.key, to: newKey)
-    }
-
-    func deleteCategory(id: UUID) throws {
-        guard let category = try findCategory(by: id) else { return }
-        // 还指着这个分类的模版和默认值一起清掉，否则界面上会露出内部编号
-        for template in recordTemplates where template.categoryKey == category.key {
-            template.categoryKey = ""
-            template.updatedAt = Date.now
+        try write {
+            if let newKey {
+                try reassignTransactions(from: category.key, to: newKey)
+            }
+            // 还指着这个分类的模版和默认值一起清掉，否则界面上会露出内部编号
+            for template in recordTemplates where template.categoryKey == category.key {
+                template.categoryKey = ""
+                template.updatedAt = Date.now
+            }
+            ensurePreferencesConsistency()
+            if preferences.lastUsedCategoryKey == category.key { preferences.lastUsedCategoryKey = nil }
+            if preferences.defaultFeeCategoryKey == category.key { preferences.defaultFeeCategoryKey = nil }
+            context.delete(category)
         }
-        ensurePreferencesConsistency()
-        if preferences.lastUsedCategoryKey == category.key { preferences.lastUsedCategoryKey = nil }
-        if preferences.defaultFeeCategoryKey == category.key { preferences.defaultFeeCategoryKey = nil }
-        context.delete(category)
-        try context.save()
         try refreshCustomCategories()
         try refreshTemplates()
         objectWillChange.send()
@@ -413,13 +439,14 @@ final class PersonalLedgerStore: ObservableObject {
     func reorderAccounts(idsInDisplayOrder: [UUID]) throws {
         let existing = activeAccounts + archivedAccounts
         let map = Dictionary(uniqueKeysWithValues: existing.map { ($0.remoteId, $0) })
-        for (idx, id) in idsInDisplayOrder.enumerated() {
-            if let account = map[id] {
-                account.sortIndex = idx
-                account.updatedAt = Date.now
+        try write {
+            for (idx, id) in idsInDisplayOrder.enumerated() {
+                if let account = map[id] {
+                    account.sortIndex = idx
+                    account.updatedAt = Date.now
+                }
             }
         }
-        try context.save()
         try refreshAccounts()
     }
 
@@ -447,8 +474,9 @@ final class PersonalLedgerStore: ObservableObject {
                                       status: draft.status,
                                       creditLimitMinorUnits: creditMinor,
                                       sortIndex: ((activeAccounts + archivedAccounts).map(\.sortIndex).max() ?? -1) + 1)
-        context.insert(account)
-        try context.save()
+        try write {
+            context.insert(account)
+        }
         try refreshAccounts()
         return account
     }
@@ -463,38 +491,41 @@ final class PersonalLedgerStore: ObservableObject {
         if nameExists(trimmed, excluding: account.remoteId) {
             throw PersonalLedgerError.duplicateAccountName
         }
-        account.name = trimmed
-        account.type = draft.type
-        account.currency = draft.currency
-        account.includeInNetWorth = draft.includeInNetWorth
-        account.note = draft.note
-        account.status = draft.status
-        account.updatedAt = Date.now
-        if draft.initialBalance != SettlementMath.decimal(fromMinorUnits: account.balanceMinorUnits, scale: 2) {
-            account.balanceMinorUnits = SettlementMath.minorUnits(from: draft.initialBalance, scale: 2)
+        try write {
+            account.name = trimmed
+            account.type = draft.type
+            account.currency = draft.currency
+            account.includeInNetWorth = draft.includeInNetWorth
+            account.note = draft.note
+            account.status = draft.status
+            account.updatedAt = Date.now
+            if draft.initialBalance != SettlementMath.decimal(fromMinorUnits: account.balanceMinorUnits, scale: 2) {
+                account.balanceMinorUnits = SettlementMath.minorUnits(from: draft.initialBalance, scale: 2)
+            }
+            if draft.type == .creditCard, let limit = draft.creditLimit {
+                account.creditLimitMinorUnits = SettlementMath.minorUnits(from: limit, scale: 2)
+            } else {
+                account.creditLimitMinorUnits = nil
+            }
         }
-        if draft.type == .creditCard, let limit = draft.creditLimit {
-            account.creditLimitMinorUnits = SettlementMath.minorUnits(from: limit, scale: 2)
-        } else {
-            account.creditLimitMinorUnits = nil
-        }
-        try context.save()
         try refreshAccounts()
     }
 
     func archiveAccount(id: UUID) throws {
         guard let account = try findAccount(by: id) else { throw PersonalLedgerError.accountNotFound }
-        account.status = .archived
-        account.updatedAt = Date.now
-        try context.save()
+        try write {
+            account.status = .archived
+            account.updatedAt = Date.now
+        }
         try refreshAccounts()
     }
 
     func activateAccount(id: UUID) throws {
         guard let account = try findAccount(by: id) else { throw PersonalLedgerError.accountNotFound }
-        account.status = .active
-        account.updatedAt = Date.now
-        try context.save()
+        try write {
+            account.status = .active
+            account.updatedAt = Date.now
+        }
         try refreshAccounts()
     }
 
@@ -508,21 +539,22 @@ final class PersonalLedgerStore: ObservableObject {
     /// 删除账户和它名下的记录、转账。转账另一头的账户余额不变：那笔钱确实转过。
     func deleteAccount(id: UUID) throws {
         guard let account = try findAccount(by: id) else { throw PersonalLedgerError.accountNotFound }
-        ensurePreferencesConsistency()
-        for transaction in try context.fetch(FetchDescriptor<PersonalTransaction>(predicate: #Predicate { $0.accountId == id })) {
-            try removeTransaction(transaction)
+        try write {
+            ensurePreferencesConsistency()
+            for transaction in try context.fetch(FetchDescriptor<PersonalTransaction>(predicate: #Predicate { $0.accountId == id })) {
+                try removeTransaction(transaction)
+            }
+            for transfer in try context.fetch(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.fromAccountId == id || $0.toAccountId == id })) {
+                context.delete(transfer)
+            }
+            for template in recordTemplates where template.accountId == id {
+                template.accountId = nil
+            }
+            if preferences.lastUsedAccountId == account.remoteId {
+                preferences.lastUsedAccountId = nil
+            }
+            context.delete(account)
         }
-        for transfer in try context.fetch(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.fromAccountId == id || $0.toAccountId == id })) {
-            context.delete(transfer)
-        }
-        for template in recordTemplates where template.accountId == id {
-            template.accountId = nil
-        }
-        if preferences.lastUsedAccountId == account.remoteId {
-            preferences.lastUsedAccountId = nil
-        }
-        context.delete(account)
-        try context.save()
         try refreshTemplates()
         try refreshAccounts()
     }
@@ -580,49 +612,52 @@ final class PersonalLedgerStore: ObservableObject {
         }
 
         let amountMinor = input.amount > 0 ? SettlementMath.minorUnits(from: input.amount, scale: 2) : 0
-        let template: PersonalRecordTemplate
-        if let id = input.id, let existing = try findTemplate(by: id) {
-            template = existing
-        } else {
-            template = PersonalRecordTemplate(name: trimmedName,
-                                              accountId: input.accountId,
-                                              amountMinorUnits: amountMinor,
-                                              currency: input.currency,
-                                              categoryKey: trimmedCategory,
-                                              note: input.note,
-                                              sortIndex: (recordTemplates.map(\.sortIndex).max() ?? -1) + 1)
-            context.insert(template)
+        let template = try write {
+            let template: PersonalRecordTemplate
+            if let id = input.id, let existing = try findTemplate(by: id) {
+                template = existing
+            } else {
+                template = PersonalRecordTemplate(name: trimmedName,
+                                                  accountId: input.accountId,
+                                                  amountMinorUnits: amountMinor,
+                                                  currency: input.currency,
+                                                  categoryKey: trimmedCategory,
+                                                  note: input.note,
+                                                  sortIndex: (recordTemplates.map(\.sortIndex).max() ?? -1) + 1)
+                context.insert(template)
+            }
+
+            template.name = trimmedName
+            template.accountId = input.accountId
+            template.amountMinorUnits = amountMinor
+            template.currency = input.currency
+            template.categoryKey = trimmedCategory
+            template.note = cleanedNote
+            template.updatedAt = Date.now
+            return template
         }
-
-        template.name = trimmedName
-        template.accountId = input.accountId
-        template.amountMinorUnits = amountMinor
-        template.currency = input.currency
-        template.categoryKey = trimmedCategory
-        template.note = cleanedNote
-        template.updatedAt = Date.now
-
-        try context.save()
         try refreshTemplates()
         return template
     }
 
     func deleteTemplate(id: UUID) throws {
         guard let template = try findTemplate(by: id) else { throw PersonalLedgerError.templateNotFound }
-        context.delete(template)
-        try context.save()
+        try write {
+            context.delete(template)
+        }
         try refreshTemplates()
     }
 
     func reorderTemplates(idsInDisplayOrder: [UUID]) throws {
         let map = Dictionary(uniqueKeysWithValues: recordTemplates.map { ($0.remoteId, $0) })
-        for (idx, id) in idsInDisplayOrder.enumerated() {
-            if let template = map[id] {
-                template.sortIndex = idx
-                template.updatedAt = Date.now
+        try write {
+            for (idx, id) in idsInDisplayOrder.enumerated() {
+                if let template = map[id] {
+                    template.sortIndex = idx
+                    template.updatedAt = Date.now
+                }
             }
         }
-        try context.save()
         try refreshTemplates()
     }
 
@@ -655,39 +690,41 @@ final class PersonalLedgerStore: ObservableObject {
         ensurePreferencesConsistency()
         let amountMinor = SettlementMath.minorUnits(from: input.amount, scale: 2)
 
-        let transaction: PersonalTransaction
-        if let id = input.id, let existing = try findTransaction(by: id) {
-            try adjustBalance(for: existing, revert: true)
-            transaction = existing
-        } else {
-            transaction = PersonalTransaction(kind: input.kind,
-                                              accountId: account.remoteId,
-                                              categoryKey: input.categoryKey,
-                                              amountMinorUnits: amountMinor,
-                                              occurredAt: input.occurredAt,
-                                              note: input.note,
-                                              attachmentPath: input.attachmentPath,
-                                              displayCurrency: input.displayCurrency,
-                                              fxRate: input.fxRate)
-            context.insert(transaction)
+        let transaction = try write {
+            let transaction: PersonalTransaction
+            if let id = input.id, let existing = try findTransaction(by: id) {
+                try adjustBalance(for: existing, revert: true)
+                transaction = existing
+            } else {
+                transaction = PersonalTransaction(kind: input.kind,
+                                                  accountId: account.remoteId,
+                                                  categoryKey: input.categoryKey,
+                                                  amountMinorUnits: amountMinor,
+                                                  occurredAt: input.occurredAt,
+                                                  note: input.note,
+                                                  attachmentPath: input.attachmentPath,
+                                                  displayCurrency: input.displayCurrency,
+                                                  fxRate: input.fxRate)
+                context.insert(transaction)
+            }
+
+            transaction.kind = input.kind
+            transaction.accountId = account.remoteId
+            transaction.categoryKey = input.categoryKey
+            transaction.amountMinorUnits = amountMinor
+            transaction.occurredAt = input.occurredAt
+            transaction.note = input.note
+            transaction.attachmentPath = input.attachmentPath
+            transaction.displayCurrency = input.displayCurrency
+            transaction.fxRate = input.fxRate
+            transaction.updatedAt = Date.now
+
+            try adjustBalance(for: transaction, revert: false)
+            try syncOwningTransferFee(with: transaction)
+            preferences.lastUsedAccountId = account.remoteId
+            preferences.lastUsedCategoryKey = input.categoryKey
+            return transaction
         }
-
-        transaction.kind = input.kind
-        transaction.accountId = account.remoteId
-        transaction.categoryKey = input.categoryKey
-        transaction.amountMinorUnits = amountMinor
-        transaction.occurredAt = input.occurredAt
-        transaction.note = input.note
-        transaction.attachmentPath = input.attachmentPath
-        transaction.displayCurrency = input.displayCurrency
-        transaction.fxRate = input.fxRate
-        transaction.updatedAt = Date.now
-
-        try adjustBalance(for: transaction, revert: false)
-        try syncOwningTransferFee(with: transaction)
-        preferences.lastUsedAccountId = account.remoteId
-        preferences.lastUsedCategoryKey = input.categoryKey
-        try context.save()
         try refreshAccounts()
         return transaction
     }
@@ -697,10 +734,11 @@ final class PersonalLedgerStore: ObservableObject {
         let predicate = #Predicate<PersonalTransaction> { ids.contains($0.remoteId) }
         let descriptor = FetchDescriptor<PersonalTransaction>(predicate: predicate)
         let transactions = try context.fetch(descriptor)
-        for transaction in transactions {
-            try removeTransaction(transaction)
+        try write {
+            for transaction in transactions {
+                try removeTransaction(transaction)
+            }
         }
-        try context.save()
         try refreshAccounts()
     }
 
@@ -709,28 +747,28 @@ final class PersonalLedgerStore: ObservableObject {
     func deleteTransactionsOrTransfers(ids: [UUID]) throws {
         guard !ids.isEmpty else { return }
 
-        // Delete transactions that match
-        do {
-            let txPredicate = #Predicate<PersonalTransaction> { ids.contains($0.remoteId) }
-            let txDescriptor = FetchDescriptor<PersonalTransaction>(predicate: txPredicate)
-            let transactions = try context.fetch(txDescriptor)
-            for transaction in transactions {
-                try removeTransaction(transaction)
+        try write {
+            // Delete transactions that match
+            do {
+                let txPredicate = #Predicate<PersonalTransaction> { ids.contains($0.remoteId) }
+                let txDescriptor = FetchDescriptor<PersonalTransaction>(predicate: txPredicate)
+                let transactions = try context.fetch(txDescriptor)
+                for transaction in transactions {
+                    try removeTransaction(transaction)
+                }
+            }
+
+            // Delete transfers that match
+            do {
+                let trPredicate = #Predicate<AccountTransfer> { ids.contains($0.remoteId) }
+                let trDescriptor = FetchDescriptor<AccountTransfer>(predicate: trPredicate)
+                let transfers = try context.fetch(trDescriptor)
+                for transfer in transfers {
+                    try revertTransferEffects(transfer)
+                    context.delete(transfer)
+                }
             }
         }
-
-        // Delete transfers that match
-        do {
-            let trPredicate = #Predicate<AccountTransfer> { ids.contains($0.remoteId) }
-            let trDescriptor = FetchDescriptor<AccountTransfer>(predicate: trPredicate)
-            let transfers = try context.fetch(trDescriptor)
-            for transfer in transfers {
-                try revertTransferEffects(transfer)
-                context.delete(transfer)
-            }
-        }
-
-        try context.save()
         try refreshAccounts()
     }
 
@@ -939,102 +977,105 @@ final class PersonalLedgerStore: ObservableObject {
         let converted = input.amountFrom * input.fxRate
         let amountToMinor = SettlementMath.minorUnits(from: converted, scale: 2)
 
-        let transfer: AccountTransfer
-        if let id = input.id, let existing = try findTransfer(by: id) {
-            try revertTransferEffects(existing)
-            transfer = existing
-        } else {
-            transfer = AccountTransfer(fromAccountId: fromId,
-                                       toAccountId: toId,
-                                       amountFromMinorUnits: amountFromMinor,
-                                       fxRate: input.fxRate,
-                                       amountToMinorUnits: amountToMinor,
-                                       feeMinorUnits: nil,
-                                       feeCurrency: input.feeCurrency,
-                                       feeChargedOn: input.feeSide,
-                                       occurredAt: input.occurredAt,
-                                       note: input.note,
-                                       feeTransactionId: nil)
-            context.insert(transfer)
-        }
-
-        transfer.fromAccountId = fromId
-        transfer.toAccountId = toId
-        transfer.amountFromMinorUnits = amountFromMinor
-        transfer.fxRate = input.fxRate
-        transfer.amountToMinorUnits = amountToMinor
-        transfer.occurredAt = input.occurredAt
-        transfer.note = input.note
-        transfer.feeCurrency = input.feeCurrency
-        transfer.feeChargedOn = input.feeSide
-        transfer.updatedAt = Date.now
-
-        fromAccount.balanceMinorUnits -= amountFromMinor
-        toAccount.balanceMinorUnits += amountToMinor
-
-        var feeTransaction: PersonalTransaction?
-        if let feeDecimal = input.feeAmount, feeDecimal > 0 {
-            guard let side = input.feeSide else { throw PersonalLedgerError.invalidFeeSide }
-            let targetAccount = side == .from ? fromAccount : toAccount
-            let currency = side == .from ? fromAccount.currency : toAccount.currency
-            if let specifiedCurrency = input.feeCurrency, specifiedCurrency != currency {
-                throw PersonalLedgerError.invalidFeeCurrency
+        let transfer = try write {
+            let transfer: AccountTransfer
+            if let id = input.id, let existing = try findTransfer(by: id) {
+                try revertTransferEffects(existing)
+                transfer = existing
+            } else {
+                transfer = AccountTransfer(fromAccountId: fromId,
+                                           toAccountId: toId,
+                                           amountFromMinorUnits: amountFromMinor,
+                                           fxRate: input.fxRate,
+                                           amountToMinorUnits: amountToMinor,
+                                           feeMinorUnits: nil,
+                                           feeCurrency: input.feeCurrency,
+                                           feeChargedOn: input.feeSide,
+                                           occurredAt: input.occurredAt,
+                                           note: input.note,
+                                           feeTransactionId: nil)
+                context.insert(transfer)
             }
-            let feeMinor = SettlementMath.minorUnits(from: feeDecimal, scale: 2)
-            targetAccount.balanceMinorUnits -= feeMinor
-            transfer.feeMinorUnits = feeMinor
-            transfer.feeCurrency = currency
-            transfer.feeChargedOn = side
 
-            let feeTransactionId = transfer.feeTransactionId ?? UUID()
-            if let existingId = transfer.feeTransactionId, let existingFee = try findTransaction(by: existingId) {
-                feeTransaction = existingFee
-            }
-            if feeTransaction == nil {
-                feeTransaction = PersonalTransaction(remoteId: feeTransactionId,
-                                                     kind: .fee,
-                                                     accountId: targetAccount.remoteId,
-                                                     categoryKey: preferences.defaultFeeCategoryKey ?? "fees",
-                                                     amountMinorUnits: feeMinor,
-                                                     occurredAt: input.occurredAt,
-                                                     note: input.note.isEmpty ? L.personalTransferFee.localized : input.note)
-                if let feeTransaction {
-                    context.insert(feeTransaction)
+            transfer.fromAccountId = fromId
+            transfer.toAccountId = toId
+            transfer.amountFromMinorUnits = amountFromMinor
+            transfer.fxRate = input.fxRate
+            transfer.amountToMinorUnits = amountToMinor
+            transfer.occurredAt = input.occurredAt
+            transfer.note = input.note
+            transfer.feeCurrency = input.feeCurrency
+            transfer.feeChargedOn = input.feeSide
+            transfer.updatedAt = Date.now
+
+            fromAccount.balanceMinorUnits -= amountFromMinor
+            toAccount.balanceMinorUnits += amountToMinor
+
+            var feeTransaction: PersonalTransaction?
+            if let feeDecimal = input.feeAmount, feeDecimal > 0 {
+                guard let side = input.feeSide else { throw PersonalLedgerError.invalidFeeSide }
+                let targetAccount = side == .from ? fromAccount : toAccount
+                let currency = side == .from ? fromAccount.currency : toAccount.currency
+                if let specifiedCurrency = input.feeCurrency, specifiedCurrency != currency {
+                    throw PersonalLedgerError.invalidFeeCurrency
                 }
-            }
-            if let feeTransaction {
-                feeTransaction.kind = .fee
-                feeTransaction.accountId = targetAccount.remoteId
-                feeTransaction.categoryKey = preferences.defaultFeeCategoryKey ?? "fees"
-                feeTransaction.amountMinorUnits = feeMinor
-                feeTransaction.occurredAt = input.occurredAt
-                feeTransaction.note = input.note.isEmpty ? L.personalTransferFee.localized : input.note
-                feeTransaction.updatedAt = Date.now
-                transfer.feeTransactionId = feeTransaction.remoteId
-            }
-        } else {
-            if let feeId = transfer.feeTransactionId, let feeTransaction = try findTransaction(by: feeId) {
-                try adjustBalance(for: feeTransaction, revert: true)
-                context.delete(feeTransaction)
-            }
-            transfer.feeMinorUnits = nil
-            transfer.feeCurrency = nil
-            transfer.feeChargedOn = nil
-            transfer.feeTransactionId = nil
-        }
+                let feeMinor = SettlementMath.minorUnits(from: feeDecimal, scale: 2)
+                targetAccount.balanceMinorUnits -= feeMinor
+                transfer.feeMinorUnits = feeMinor
+                transfer.feeCurrency = currency
+                transfer.feeChargedOn = side
 
-        fromAccount.updatedAt = Date.now
-        toAccount.updatedAt = Date.now
-        try context.save()
+                let feeTransactionId = transfer.feeTransactionId ?? UUID()
+                if let existingId = transfer.feeTransactionId, let existingFee = try findTransaction(by: existingId) {
+                    feeTransaction = existingFee
+                }
+                if feeTransaction == nil {
+                    feeTransaction = PersonalTransaction(remoteId: feeTransactionId,
+                                                         kind: .fee,
+                                                         accountId: targetAccount.remoteId,
+                                                         categoryKey: preferences.defaultFeeCategoryKey ?? "fees",
+                                                         amountMinorUnits: feeMinor,
+                                                         occurredAt: input.occurredAt,
+                                                         note: input.note.isEmpty ? L.personalTransferFee.localized : input.note)
+                    if let feeTransaction {
+                        context.insert(feeTransaction)
+                    }
+                }
+                if let feeTransaction {
+                    feeTransaction.kind = .fee
+                    feeTransaction.accountId = targetAccount.remoteId
+                    feeTransaction.categoryKey = preferences.defaultFeeCategoryKey ?? "fees"
+                    feeTransaction.amountMinorUnits = feeMinor
+                    feeTransaction.occurredAt = input.occurredAt
+                    feeTransaction.note = input.note.isEmpty ? L.personalTransferFee.localized : input.note
+                    feeTransaction.updatedAt = Date.now
+                    transfer.feeTransactionId = feeTransaction.remoteId
+                }
+            } else {
+                if let feeId = transfer.feeTransactionId, let feeTransaction = try findTransaction(by: feeId) {
+                    try adjustBalance(for: feeTransaction, revert: true)
+                    context.delete(feeTransaction)
+                }
+                transfer.feeMinorUnits = nil
+                transfer.feeCurrency = nil
+                transfer.feeChargedOn = nil
+                transfer.feeTransactionId = nil
+            }
+
+            fromAccount.updatedAt = Date.now
+            toAccount.updatedAt = Date.now
+            return transfer
+        }
         try refreshAccounts()
         return transfer
     }
 
     func deleteTransfer(id: UUID) throws {
         guard let transfer = try findTransfer(by: id) else { throw PersonalLedgerError.transferNotFound }
-        try revertTransferEffects(transfer)
-        context.delete(transfer)
-        try context.save()
+        try write {
+            try revertTransferEffects(transfer)
+            context.delete(transfer)
+        }
         try refreshAccounts()
     }
 

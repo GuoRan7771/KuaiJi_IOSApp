@@ -262,22 +262,22 @@ final class AppRootViewModel: ObservableObject {
         return info.memberIds.compactMap { memberLookup[$0] }
     }
 
-    func addFriend(named name: String, emoji: String? = nil, currency: CurrencyCode) {
+    // 下面这些改动返回 false 表示没有存上（提示已经弹出），表单应当留着让用户重试。
+
+    func addFriend(named name: String, emoji: String? = nil, currency: CurrencyCode) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        
-        guard let dataManager = dataManager else { return }
-        dataManager.addFriend(name: trimmed, emoji: emoji, currency: currency)
-        loadFromPersistence()
+        guard !trimmed.isEmpty, let dataManager else { return true }
+        defer { loadFromPersistence() }
+        return dataManager.addFriend(name: trimmed, emoji: emoji, currency: currency)
     }
     
-    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> Bool {
-        guard let dataManager = dataManager else { return false }
-        let success = dataManager.addFriendFromQRCode(userId: userId, name: name, emoji: emoji, currency: currency)
-        if success {
+    func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> QRCodeFriendResult {
+        guard let dataManager = dataManager else { return .failed }
+        let result = dataManager.addFriendFromQRCode(userId: userId, name: name, emoji: emoji, currency: currency)
+        if result == .saved {
             loadFromPersistence()
         }
-        return success
+        return result
     }
 
     func deleteFriends(ids: [UUID]) {
@@ -288,16 +288,15 @@ final class AppRootViewModel: ObservableObject {
         loadFromPersistence()
     }
 
-    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String? = nil) {
-        guard let dataManager = dataManager else { return }
+    func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String? = nil) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        dataManager.updateFriend(id: id, name: name, emoji: emoji, currency: currency)
-        loadFromPersistence()
+        guard !name.isEmpty, let dataManager else { return true }
+        defer { loadFromPersistence() }
+        return dataManager.updateFriend(id: id, name: name, emoji: emoji, currency: currency)
     }
 
-    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) {
-        guard let dataManager = dataManager else { return }
+    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) -> Bool {
+        guard let dataManager = dataManager else { return true }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = trimmedName.isEmpty ? L.defaultNewLedger.localized : trimmedName
         
@@ -311,18 +310,18 @@ final class AppRootViewModel: ObservableObject {
             }
         }
         
-        guard uniqueMemberIds.count >= 2 else { return }
+        guard uniqueMemberIds.count >= 2 else { return true }
         
-        dataManager.createLedger(name: finalName, memberIds: uniqueMemberIds, currency: currency)
-        loadFromPersistence()
+        defer { loadFromPersistence() }
+        return dataManager.createLedger(name: finalName, memberIds: uniqueMemberIds, currency: currency)
     }
 
     func deleteLedger(ledgerId: UUID) {
         guard let dataManager = dataManager else { return }
+        guard dataManager.deleteLedger(id: ledgerId) else { return }
         archivedLedgerIds.remove(ledgerId)
         archivedLedgerVersion[ledgerId] = nil
         persistArchiveState()
-        dataManager.deleteLedger(id: ledgerId)
         loadFromPersistence()
     }
 
@@ -417,11 +416,16 @@ final class AppRootViewModel: ObservableObject {
         }.sorted { $0.date > $1.date }
     }
 
-    func addExpense(from draft: ExpenseDraftViewData, to ledgerId: UUID) {
-        guard let dataManager = dataManager,
-              let info = ledgerInfos[ledgerId] else { return }
+    func addExpense(from draft: ExpenseDraftViewData, to ledgerId: UUID) -> Bool {
+        guard let dataManager = dataManager else { return false }
+        // 没有账本或没有参与者就记不上，不能悄悄关掉表单
+        guard let info = ledgerInfos[ledgerId], !draft.participantShares.isEmpty else {
+            dataManager.reportSaveFailure()
+            return false
+        }
         
-        dataManager.addExpense(
+        defer { loadFromPersistence() }
+        return dataManager.addExpense(
             ledgerId: ledgerId,
             payerId: draft.payerId,
             title: draft.title,
@@ -434,8 +438,6 @@ final class AppRootViewModel: ObservableObject {
             includePayer: draft.includePayer,
             participants: draft.participantShares
         )
-        
-        loadFromPersistence()
     }
 
     func clearAllData() {
@@ -456,12 +458,11 @@ final class AppRootViewModel: ObservableObject {
         loadFromPersistence()
     }
     
-    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) {
-        guard let dataManager = dataManager else { return }
+    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) -> Bool {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        dataManager.updateUserProfile(name: name, emoji: emoji, currency: currency)
-        loadFromPersistence()
+        guard !name.isEmpty, let dataManager else { return true }
+        defer { loadFromPersistence() }
+        return dataManager.updateUserProfile(name: name, emoji: emoji, currency: currency)
     }
 
     private func refreshSummaries() {

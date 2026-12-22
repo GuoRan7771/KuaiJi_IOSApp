@@ -86,7 +86,7 @@ struct KuaiJiApp: App {
                     OnboardingView { name, emoji, currency in
                         // 完成设置
                         if let manager = appState.dataManager {
-                            manager.completeOnboarding(name: name, emoji: emoji, currency: currency)
+                            guard manager.completeOnboarding(name: name, emoji: emoji, currency: currency) else { return }
                             rootViewModel.setDataManager(manager)
                             // 与启动时的同步一致：个人账本主币种跟随个人资料币种，无需重启即可生效
                             try? personalLedgerRoot.store.updatePreferences { prefs in
@@ -157,6 +157,9 @@ struct KuaiJiApp: App {
                     ShortcutBridge.requestQuickAdd()
                     appState.processPendingShortcutTriggers()
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .persistentDataSaveFailed)) { _ in
+                SaveFailureAlert.present()
             }
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 appState.processPendingShortcutTriggers()

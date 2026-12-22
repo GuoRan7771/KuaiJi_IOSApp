@@ -99,8 +99,11 @@ struct SyncResult {
     var addedExpenses: Int = 0
     var addedFriends: Int = 0
     var errors: [String] = []
+    /// 有内容没有存进数据库
+    var saveFailed = false
     
     var summary: String {
+        if saveFailed { return L.syncErrorSaveFailed.localized }
         var lines: [String] = []
         if addedLedgers > 0 { lines.append(L.syncResultAddedLedgers.localized(addedLedgers)) }
         if updatedLedgers > 0 { lines.append(L.syncResultUpdatedLedgers.localized(updatedLedgers)) }

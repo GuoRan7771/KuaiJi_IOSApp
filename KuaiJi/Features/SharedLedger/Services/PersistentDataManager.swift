@@ -11,6 +11,8 @@ import Combine
 
 extension Notification.Name {
     static let persistentDataDidChange = Notification.Name("kuaji.persistentDataDidChange")
+    /// 共享账本的改动没有存进数据库；app 根视图收到后弹出提示。
+    static let persistentDataSaveFailed = Notification.Name("kuaji.persistentDataSaveFailed")
 }
 
 @MainActor
@@ -30,20 +32,51 @@ class PersistentDataManager: ObservableObject {
     /// 批量写入同步支出时推迟逐条 save/loadData，结束后统一处理一次
     private var syncBatchDepth = 0
     private var hasPendingSyncBatchChanges = false
+    private var didFailInSyncBatch = false
     
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
         loadData()
     }
     
+    // MARK: - 保存
+
+    /// 存进数据库。失败时撤回这次改动、提示用户并返回 false：界面不能当作已经记上了。
+    private func save(alertsOnFailure: Bool = true) -> Bool {
+        do {
+            try modelContext.save()
+            return true
+        } catch {
+            debugLog("❌ 共享账本保存失败:", error)
+            modelContext.rollback()
+            if syncBatchDepth > 0 {
+                // 同步的结果由同步页统一显示
+                didFailInSyncBatch = true
+            } else if alertsOnFailure {
+                reportSaveFailure()
+            }
+            return false
+        }
+    }
+
+    private func saveAndReload(alertsOnFailure: Bool = true) -> Bool {
+        let saved = save(alertsOnFailure: alertsOnFailure)
+        loadData()
+        return saved
+    }
+
+    func reportSaveFailure() {
+        NotificationCenter.default.post(name: .persistentDataSaveFailed, object: nil)
+    }
+
     // MARK: - 查询与删除
 
     private func first<T: PersistentModel>(_ predicate: Predicate<T>) -> T? {
         (try? modelContext.fetch(FetchDescriptor(predicate: predicate)))?.first
     }
 
-    private func deleteAll<T: PersistentModel>(_ type: T.Type, where predicate: Predicate<T>? = nil) {
-        for item in (try? modelContext.fetch(FetchDescriptor<T>(predicate: predicate))) ?? [] {
+    private func deleteAll<T: PersistentModel>(_ type: T.Type, where predicate: Predicate<T>? = nil) throws {
+        for item in try modelContext.fetch(FetchDescriptor<T>(predicate: predicate)) {
             modelContext.delete(item)
         }
     }
@@ -56,9 +89,10 @@ class PersistentDataManager: ObservableObject {
     }
     
     /// 完成首次设置，创建当前用户
-    func completeOnboarding(name: String, emoji: String, currency: CurrencyCode) {
+    @discardableResult
+    func completeOnboarding(name: String, emoji: String, currency: CurrencyCode) -> Bool {
         // 删除可能存在的旧用户（以防万一）
-        deleteAll(UserProfile.self)
+        try? deleteAll(UserProfile.self)
         
         // 创建新用户，生成唯一的用户ID
         let createdAt = Date()
@@ -74,12 +108,13 @@ class PersistentDataManager: ObservableObject {
             updatedAt: createdAt
         )
         modelContext.insert(newUser)
-        try? modelContext.save()
+        guard save() else { return false }
         currentUser = newUser
         UserDefaults.standard.set(newUser.remoteId.uuidString, forKey: currentUserIdKey)
         
         // 标记已完成设置
         UserDefaults.standard.set(true, forKey: hasCompletedOnboardingKey)
+        return true
     }
     
     // MARK: - 加载数据
@@ -135,14 +170,15 @@ class PersistentDataManager: ObservableObject {
     // MARK: - 朋友管理
     
     /// 添加朋友（手动输入）
-    func addFriend(name: String, emoji: String?, currency: CurrencyCode) {
+    @discardableResult
+    func addFriend(name: String, emoji: String?, currency: CurrencyCode) -> Bool {
         // 手动添加时生成userId
         let createdAt = Date()
-        insertFriend(userId: UserProfile.generateUserId(name: name, createdAt: createdAt),
-                     name: name, emoji: emoji, currency: currency, createdAt: createdAt)
+        return insertFriend(userId: UserProfile.generateUserId(name: name, createdAt: createdAt),
+                            name: name, emoji: emoji, currency: currency, createdAt: createdAt)
     }
 
-    private func insertFriend(userId: String, name: String, emoji: String?, currency: CurrencyCode, createdAt: Date) {
+    private func insertFriend(userId: String, name: String, emoji: String?, currency: CurrencyCode, createdAt: Date) -> Bool {
         let localeIdentifier = currentUser?.localeIdentifier ?? LocaleManager.preferredLocaleIdentifier ?? Locale.current.identifier
         let friend = UserProfile(
             userId: userId,
@@ -154,16 +190,15 @@ class PersistentDataManager: ObservableObject {
             updatedAt: createdAt
         )
         modelContext.insert(friend)
-        try? modelContext.save()
-        loadData()
+        return saveAndReload()
     }
     
     /// 添加朋友（通过二维码扫描）
     /// 如果朋友已存在，则更新其最新信息（昵称、头像、货币）
-    func addFriendFromQRCode(userId: String, name: String, emoji: String?, currency: CurrencyCode) -> Bool {
+    func addFriendFromQRCode(userId: String, name: String, emoji: String?, currency: CurrencyCode) -> QRCodeFriendResult {
         // 检查是否是自己
         if let currentUser = currentUser, currentUser.userId == userId {
-            return false  // 不能添加自己为朋友
+            return .isCurrentUser
         }
         
         // 检查是否已存在
@@ -174,25 +209,21 @@ class PersistentDataManager: ObservableObject {
             existingFriend.currency = currency
             existingFriend.updatedAt = Date()
             
-            try? modelContext.save()
-            loadData()
-            return true  // 更新成功
+            return saveAndReload() ? .saved : .failed
         }
         
         // 朋友不存在，添加新朋友
-        insertFriend(userId: userId, name: name, emoji: emoji, currency: currency, createdAt: Date())
-        return true  // 添加成功
+        return insertFriend(userId: userId, name: name, emoji: emoji, currency: currency, createdAt: Date()) ? .saved : .failed
     }
     
-    func updateFriend(id: UUID, name: String, emoji: String?, currency: CurrencyCode) {
-        if let friend = first(#Predicate<UserProfile> { $0.remoteId == id }) {
-            friend.name = name
-            friend.avatarEmoji = emoji
-            friend.currency = currency
-            friend.updatedAt = Date()
-            try? modelContext.save()
-            loadData()
-        }
+    @discardableResult
+    func updateFriend(id: UUID, name: String, emoji: String?, currency: CurrencyCode) -> Bool {
+        guard let friend = first(#Predicate<UserProfile> { $0.remoteId == id }) else { return true }
+        friend.name = name
+        friend.avatarEmoji = emoji
+        friend.currency = currency
+        friend.updatedAt = Date()
+        return saveAndReload()
     }
     
     /// 这位朋友参与的账本。还在账本里的朋友不能删，否则历史账目里会变成「未知成员」。
@@ -201,13 +232,12 @@ class PersistentDataManager: ObservableObject {
         return memberships.compactMap { $0.ledger?.name }
     }
 
-    func deleteFriend(id: UUID) {
-        guard ledgerNames(withMember: id).isEmpty else { return }
-        if let friend = first(#Predicate<UserProfile> { $0.remoteId == id }) {
-            modelContext.delete(friend)
-            try? modelContext.save()
-            loadData()
-        }
+    @discardableResult
+    func deleteFriend(id: UUID) -> Bool {
+        guard ledgerNames(withMember: id).isEmpty,
+              let friend = first(#Predicate<UserProfile> { $0.remoteId == id }) else { return true }
+        modelContext.delete(friend)
+        return saveAndReload()
     }
     
     // MARK: - 账本管理
@@ -216,8 +246,9 @@ class PersistentDataManager: ObservableObject {
         LedgerSettings(defaultCurrency: currency, defaultLocale: "zh_CN", includePayerInAA: true)
     }
 
-    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) {
-        guard let currentUser = currentUser else { return }
+    @discardableResult
+    func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode) -> Bool {
+        guard let currentUser = currentUser else { return true }
         
         let ledger = Ledger(
             name: name,
@@ -238,20 +269,20 @@ class PersistentDataManager: ObservableObject {
             modelContext.insert(membership)
         }
         
-        try? modelContext.save()
-        loadData()
+        return saveAndReload()
     }
     
-    func deleteLedger(id: UUID) {
-        if let ledger = first(#Predicate<Ledger> { $0.remoteId == id }) {
-            modelContext.delete(ledger)
-            try? modelContext.save()
-            loadData()
-        }
+    @discardableResult
+    func deleteLedger(id: UUID) -> Bool {
+        guard let ledger = first(#Predicate<Ledger> { $0.remoteId == id }) else { return true }
+        modelContext.delete(ledger)
+        return saveAndReload()
     }
     
     // MARK: - 支出管理
     
+    /// `alertsOnFailure` 为 false 时不弹通用提示，由调用方自己说明。
+    @discardableResult
     func addExpense(
         ledgerId: UUID,
         payerId: UUID,
@@ -263,9 +294,13 @@ class PersistentDataManager: ObservableObject {
         note: String,
         splitStrategy: SplitStrategy,
         includePayer: Bool,
-        participants: [ExpenseParticipantShare]
-    ) {
-        guard let ledger = first(#Predicate<Ledger> { $0.remoteId == ledgerId }) else { return }
+        participants: [ExpenseParticipantShare],
+        alertsOnFailure: Bool = true
+    ) -> Bool {
+        guard let ledger = first(#Predicate<Ledger> { $0.remoteId == ledgerId }) else {
+            if alertsOnFailure { reportSaveFailure() }
+            return false
+        }
         
         let amountMinor = SettlementMath.minorUnits(from: amount, scale: 2)
         
@@ -288,8 +323,7 @@ class PersistentDataManager: ObservableObject {
         insertParticipants(participants, into: expense)
         
         ledger.updatedAt = Date()
-        try? modelContext.save()
-        loadData()
+        return saveAndReload(alertsOnFailure: alertsOnFailure)
     }
     
     private func insertParticipants(_ participants: [ExpenseParticipantShare], into expense: Expense) {
@@ -306,8 +340,9 @@ class PersistentDataManager: ObservableObject {
 
     // MARK: - 删除支出
     
-    func deleteExpense(expenseId: UUID) {
-        guard let expense = first(#Predicate<Expense> { $0.remoteId == expenseId }) else { return }
+    @discardableResult
+    func deleteExpense(expenseId: UUID) -> Bool {
+        guard let expense = first(#Predicate<Expense> { $0.remoteId == expenseId }) else { return true }
         
         // 删除支出（级联删除会自动删除关联的参与者记录）
         modelContext.delete(expense)
@@ -317,15 +352,15 @@ class PersistentDataManager: ObservableObject {
             ledger.updatedAt = Date()
         }
         
-        try? modelContext.save()
-        loadData()
+        return saveAndReload()
     }
     
     // MARK: - 一键清账
     
-    func clearLedgerBalances(ledgerId: UUID) {
+    @discardableResult
+    func clearLedgerBalances(ledgerId: UUID) -> Bool {
         // 1. 获取账本信息
-        guard let ledger = first(#Predicate<Ledger> { $0.remoteId == ledgerId }) else { return }
+        guard let ledger = first(#Predicate<Ledger> { $0.remoteId == ledgerId }) else { return true }
         
         // 2. 获取账本的所有支出
         let expenseDescriptor = FetchDescriptor<Expense>(
@@ -334,7 +369,7 @@ class PersistentDataManager: ObservableObject {
             }
         )
         
-        guard let expenses = try? modelContext.fetch(expenseDescriptor) else { return }
+        guard let expenses = try? modelContext.fetch(expenseDescriptor) else { return true }
         
         // 3. 将支出转换为 ExpenseInput 格式
         let expenseInputs: [ExpenseInput] = expenses.compactMap { expense in
@@ -358,7 +393,7 @@ class PersistentDataManager: ObservableObject {
             ledgerCurrency: ledger.currency,
             expenses: expenseInputs,
             settings: ledgerSettings(currency: ledger.currency)
-        ) else { return }
+        ) else { return true }
         
         // 5. 生成转账方案
         let transferPlan = TransferPlanner.greedyMinTransfers(from: netBalances)
@@ -411,8 +446,7 @@ class PersistentDataManager: ObservableObject {
         // 8. 更新账本的更新时间
         ledger.updatedAt = Date()
         
-        try? modelContext.save()
-        loadData()
+        return saveAndReload()
     }
     
     // MARK: - 获取账本成员
@@ -439,16 +473,16 @@ class PersistentDataManager: ObservableObject {
     
     // MARK: - 更新用户信息
     
-    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) {
-        guard let user = currentUser else { return }
+    @discardableResult
+    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) -> Bool {
+        guard let user = currentUser else { return true }
         
         user.name = name
         user.avatarEmoji = emoji
         user.currency = currency
         user.updatedAt = Date()
         
-        try? modelContext.save()
-        loadData()
+        return saveAndReload()
     }
     
     // MARK: - 数据同步辅助方法
@@ -477,14 +511,18 @@ class PersistentDataManager: ObservableObject {
 
     /// 在批量块内调用 addExpenseFromSync 时不再逐条保存和刷新，块结束后统一保存并刷新一次。
     /// 朋友、账本的增改仍会立即保存并刷新，同步合并依赖它们的最新状态。
-    func performSyncBatch(_ updates: () -> Void) {
+    /// 其中任何一次保存失败就返回 false；没存上的内容下次同步会补上。
+    @discardableResult
+    func performSyncBatch(_ updates: () -> Void) -> Bool {
         syncBatchDepth += 1
         updates()
+        if hasPendingSyncBatchChanges {
+            hasPendingSyncBatchChanges = false
+            _ = saveAndReload()
+        }
         syncBatchDepth -= 1
-        guard syncBatchDepth == 0, hasPendingSyncBatchChanges else { return }
-        hasPendingSyncBatchChanges = false
-        try? modelContext.save()
-        loadData()
+        defer { didFailInSyncBatch = false }
+        return !didFailInSyncBatch
     }
 
     func createLedgerFromSync(
@@ -524,8 +562,7 @@ class PersistentDataManager: ObservableObject {
             modelContext.insert(membership)
         }
         
-        try? modelContext.save()
-        loadData()
+        _ = saveAndReload()
     }
     
     func addExpenseFromSync(
@@ -579,26 +616,23 @@ class PersistentDataManager: ObservableObject {
             hasPendingSyncBatchChanges = true
             return
         }
-        try? modelContext.save()
-        loadData()
+        _ = saveAndReload()
     }
     
     // MARK: - 清除所有数据
     
-    func clearAllData() {
+    @discardableResult
+    func clearAllData() -> Bool {
         let ownerId = currentUser?.remoteId
         // 删除所有账本（级联删除会处理相关数据）
-        deleteAll(Ledger.self)
+        try? deleteAll(Ledger.self)
         
         // 删除所有朋友信息（保留当前用户资料）
         if let ownerId {
-            deleteAll(UserProfile.self, where: #Predicate { $0.remoteId != ownerId })
+            try? deleteAll(UserProfile.self, where: #Predicate { $0.remoteId != ownerId })
         }
         
-        try? modelContext.save()
-        
-        // 重新加载数据以更新内存状态
-        loadData()
+        return saveAndReload()
     }
     
     // MARK: - 数据导出/导入
@@ -624,9 +658,32 @@ class PersistentDataManager: ObservableObject {
         )
     }
 
-    func importSharedData(_ importData: ExportData) throws {
-        clearAllDataWithoutResettingOnboarding()
+    /// 用备份替换现有数据。旧数据的删除和新数据的写入一次存完：中途任何一步失败都会整体撤回，旧数据原样保留。
+    /// `alongside` 用来在同一次保存里写入备份的其他部分（个人账本），里面不要自己保存。
+    func importSharedData(_ importData: ExportData, alongside: () throws -> Void = {}) throws {
+        do {
+            guard !importData.users.isEmpty else { throw BackupImportError.noUsers }
+            try deleteAllRecords()
+            insertSharedData(importData)
+            try alongside()
+            try modelContext.save()
+        } catch {
+            debugLog("❌ 导入失败，已撤回:", error)
+            modelContext.rollback()
+            loadData()
+            throw error
+        }
 
+        if importData.users.contains(where: { $0.remoteId == importData.currentUserId }) {
+            UserDefaults.standard.set(importData.currentUserId.uuidString, forKey: currentUserIdKey)
+        }
+        if importData.hasCompletedOnboarding {
+            UserDefaults.standard.set(true, forKey: hasCompletedOnboardingKey)
+        }
+        loadData()
+    }
+
+    private func insertSharedData(_ importData: ExportData) {
         var userMapping: [UUID: UserProfile] = [:]
         for exportUser in importData.users {
             let user = UserProfile(
@@ -641,10 +698,6 @@ class PersistentDataManager: ObservableObject {
             )
             modelContext.insert(user)
             userMapping[exportUser.remoteId] = user
-
-            if exportUser.remoteId == importData.currentUserId {
-                currentUser = user
-            }
         }
 
         for exportLedger in importData.ledgers {
@@ -704,52 +757,46 @@ class PersistentDataManager: ObservableObject {
                 }
             }
         }
-
-        try modelContext.save()
-
-        if userMapping[importData.currentUserId] != nil {
-            UserDefaults.standard.set(importData.currentUserId.uuidString, forKey: currentUserIdKey)
-        }
-        if importData.hasCompletedOnboarding {
-            UserDefaults.standard.set(true, forKey: hasCompletedOnboardingKey)
-        }
-
-        loadData()
     }
     
-    /// 清空所有数据但不重置 onboarding 标记（用于导入前清理）
-    private func clearAllDataWithoutResettingOnboarding() {
-        deleteAll(AuditLog.self)
-        deleteAll(TransferPlan.self)
-        deleteAll(BalanceSnapshot.self)
-        deleteAll(ExpenseParticipant.self)
-        deleteAll(Expense.self)
-        deleteAll(Membership.self)
-        deleteAll(Ledger.self)
-        deleteAll(UserProfile.self)
+    /// 删除数据库里的所有记录，但不保存：由调用方决定什么时候存、失败时怎么撤回。
+    /// 导入旧版备份时，个人账本的模板和自定义分类会保留。
+    private func deleteAllRecords() throws {
+        try deleteAll(AuditLog.self)
+        try deleteAll(TransferPlan.self)
+        try deleteAll(BalanceSnapshot.self)
+        try deleteAll(ExpenseParticipant.self)
+        try deleteAll(Expense.self)
+        try deleteAll(Membership.self)
+        try deleteAll(Ledger.self)
+        try deleteAll(UserProfile.self)
         // 个人账本
-        deleteAll(PersonalTransaction.self)
-        deleteAll(AccountTransfer.self)
-        deleteAll(PersonalAccount.self)
+        try deleteAll(PersonalTransaction.self)
+        try deleteAll(AccountTransfer.self)
+        try deleteAll(PersonalAccount.self)
         // 偏好会在首次访问时自动重建
-        deleteAll(PersonalPreferences.self)
-        
-        try? modelContext.save()
-        
-        // 清空内存
-        currentUser = nil
-        allLedgers = []
-        allFriends = []
+        try deleteAll(PersonalPreferences.self)
     }
 
     /// 彻底抹除应用的所有数据与偏好设置（共享账本、朋友、个人账本与所有设置）
-    func eraseAbsolutelyAllDataAndPreferences() {
+    @discardableResult
+    func eraseAbsolutelyAllDataAndPreferences() -> Bool {
         // 1) 清空数据库所有实体
-        clearAllDataWithoutResettingOnboarding()
-        // 导入流程不会删除的个人账本模板与自定义分类，在彻底抹除时一并删除
-        deleteAll(PersonalRecordTemplate.self)
-        deleteAll(PersonalCategoryDefinition.self)
-        try? modelContext.save()
+        do {
+            try deleteAllRecords()
+            // 导入流程不会删除的个人账本模板与自定义分类，在彻底抹除时一并删除
+            try deleteAll(PersonalRecordTemplate.self)
+            try deleteAll(PersonalCategoryDefinition.self)
+        } catch {
+            modelContext.rollback()
+            reportSaveFailure()
+            return false
+        }
+        // 没删成就什么都不动，设置也不重置
+        guard save() else {
+            loadData()
+            return false
+        }
         
         // 2) 重置所有与功能相关的用户偏好与标记
         let defaults = UserDefaults.standard
@@ -773,5 +820,21 @@ class PersistentDataManager: ObservableObject {
         currentUser = nil
         allLedgers = []
         allFriends = []
+        return true
     }
+}
+
+/// 扫码加朋友的结果。
+enum QRCodeFriendResult {
+    case saved
+    /// 扫到的是自己的码
+    case isCurrentUser
+    /// 没存上，已经弹出提示
+    case failed
+}
+
+enum BackupImportError: LocalizedError {
+    case noUsers
+
+    var errorDescription: String? { L.settingsImportInvalidFile.localized }
 }

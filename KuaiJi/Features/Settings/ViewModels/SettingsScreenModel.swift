@@ -21,7 +21,7 @@ final class SettingsScreenModel: ObservableObject, SettingsViewModelProtocol {
 
     func eraseAbsolutelyAll() {
         guard let manager = root?.dataManager else { return }
-        manager.eraseAbsolutelyAllDataAndPreferences()
+        guard manager.eraseAbsolutelyAllDataAndPreferences() else { return }
         // 通知 AppState 重新检查首次设置和引导
         root?.notifyEraseAll()
     }
@@ -30,8 +30,8 @@ final class SettingsScreenModel: ObservableObject, SettingsViewModelProtocol {
         return root?.dataManager?.currentUser
     }
     
-    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) {
-        root?.updateUserProfile(name: name, emoji: emoji, currency: currency)
+    func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) -> Bool {
+        root?.updateUserProfile(name: name, emoji: emoji, currency: currency) ?? false
     }
     
     func exportFullData(personalStore: PersonalLedgerStore, visibility: FeatureVisibilitySnapshot) -> URL? {
@@ -72,28 +72,29 @@ final class SettingsScreenModel: ObservableObject, SettingsViewModelProtocol {
         }
     }
     
+    /// 先读完整份备份，再一次写入；任何一步失败都会撤回，原来的数据不变。
     func importFullData(from url: URL, personalStore: PersonalLedgerStore) throws -> FeatureVisibilitySnapshot? {
+        guard let root, let dataManager = root.dataManager else { throw CocoaError(.fileReadUnknown) }
         let jsonData = try Data(contentsOf: url)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
 
-        if let full = try? decoder.decode(FullAppExportData.self, from: jsonData) {
-            try root?.dataManager?.importSharedData(full.shared)
-            try personalStore.importSnapshot(full.personal)
-            if let dataManager = root?.dataManager {
-                root?.setDataManager(dataManager)
+        let full = try? decoder.decode(FullAppExportData.self, from: jsonData)
+        do {
+            if let full {
+                try dataManager.importSharedData(full.shared) { try personalStore.stageImport(full.personal) }
+            } else {
+                // 旧版备份只含共享账本
+                try dataManager.importSharedData(try decoder.decode(ExportData.self, from: jsonData))
             }
-            return full.visibility
-        } else {
-            let shared = try decoder.decode(ExportData.self, from: jsonData)
-            try root?.dataManager?.importSharedData(shared)
-            // 旧版备份只含共享账本，但导入前已清空了个人账本数据，需要刷新个人账本缓存
-            try personalStore.reloadAfterExternalChange()
-            if let dataManager = root?.dataManager {
-                root?.setDataManager(dataManager)
-            }
-            return nil
+        } catch {
+            try? personalStore.reloadAfterExternalChange()
+            throw error
         }
+        // 个人账本的数据已经换掉，刷新它的缓存
+        try? personalStore.reloadAfterExternalChange()
+        root.setDataManager(dataManager)
+        return full?.visibility
     }
 }
 

@@ -29,6 +29,12 @@ struct RegressionTests {
         try PersonalLedgerStore(context: container.mainContext, defaultCurrency: .cny)
     }
 
+    private func restore(_ snapshot: PersonalLedgerSnapshot, into store: PersonalLedgerStore) throws {
+        try store.stageImport(snapshot)
+        try container.mainContext.save()
+        try store.reloadAfterExternalChange()
+    }
+
     @Test("Backup round trip keeps the custom account order")
     func backupKeepsAccountOrder() throws {
         let store = try makeStore()
@@ -42,7 +48,7 @@ struct RegressionTests {
         let data = try encoder.encode(try store.exportSnapshot())
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        try store.importSnapshot(try decoder.decode(PersonalLedgerSnapshot.self, from: data))
+        try restore(try decoder.decode(PersonalLedgerSnapshot.self, from: data), into: store)
 
         #expect(store.activeAccounts.map(\.name) == ["C", "A", "B"])
     }
@@ -72,7 +78,7 @@ struct RegressionTests {
         for account in try context.fetch(FetchDescriptor<PersonalAccount>()) { context.delete(account) }
         try context.save()
 
-        try store.importSnapshot(snapshot)
+        try restore(snapshot, into: store)
 
         let stored = try context.fetch(FetchDescriptor<PersonalPreferences>())
         #expect(stored.count == 1)
