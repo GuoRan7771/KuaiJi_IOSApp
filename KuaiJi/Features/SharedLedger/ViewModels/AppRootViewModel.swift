@@ -67,7 +67,7 @@ final class AppRootViewModel: ObservableObject {
 
         dataChangeObserver = NotificationCenter.default.addObserver(forName: .persistentDataDidChange, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.loadFromPersistence()
+                self?.scheduleReloadFromPersistence()
             }
         }
     }
@@ -80,7 +80,7 @@ final class AppRootViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.loadFromPersistence()
+                    self?.scheduleReloadFromPersistence()
                 }
             }
             .store(in: &dataManagerCancellables)
@@ -89,7 +89,7 @@ final class AppRootViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.loadFromPersistence()
+                    self?.scheduleReloadFromPersistence()
                 }
             }
             .store(in: &dataManagerCancellables)
@@ -98,7 +98,7 @@ final class AppRootViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.loadFromPersistence()
+                    self?.scheduleReloadFromPersistence()
                 }
             }
             .store(in: &dataManagerCancellables)
@@ -108,7 +108,7 @@ final class AppRootViewModel: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    self?.loadFromPersistence()
+                    self?.scheduleReloadFromPersistence()
                 }
             }
             .store(in: &dataManagerCancellables)
@@ -141,6 +141,20 @@ final class AppRootViewModel: ObservableObject {
         dataManagerCancellables.removeAll()
     }
     
+    /// 合并刷新请求：一次 loadData() 会同时触发多个发布者和通知，批量写入（如近场同步合并）时会触发成百上千次，
+    /// 逐个执行完整刷新会长时间卡住主线程。同一轮里的请求只执行一次刷新，最终结果不变。
+    private var isReloadScheduled = false
+
+    private func scheduleReloadFromPersistence() {
+        guard !isReloadScheduled else { return }
+        isReloadScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.isReloadScheduled = false
+            self.loadFromPersistence()
+        }
+    }
+
     func loadFromPersistence() {
         guard let dataManager = dataManager else { return }
         
@@ -170,6 +184,8 @@ final class AppRootViewModel: ObservableObject {
         
         // 加载账本
         var newLedgerInfos: [UUID: LedgerInfo] = [:]
+        // 一次取出全部参与者再按支出分组，避免每笔支出单独查询一次数据库
+        let participantsByExpense = dataManager.participantsGroupedByExpense()
         for ledger in dataManager.allLedgers {
             let members = dataManager.getLedgerMembers(ledgerId: ledger.remoteId)
             let memberIds = members.map { $0.remoteId }
@@ -189,32 +205,7 @@ final class AppRootViewModel: ObservableObject {
             // 加载支出
             // 强制从数据库重新获取支出列表，解决 SwiftData 关联属性可能不刷新的问题
             let rawExpenses = dataManager.getLedgerExpenses(ledgerId: ledger.remoteId)
-            let expenses = rawExpenses.map { expense in
-                let rawParticipants = dataManager.getExpenseParticipants(expenseId: expense.remoteId)
-                let participants = rawParticipants.map { participant in
-                    ExpenseParticipantShare(
-                        userId: participant.userId,
-                        shareType: participant.shareType,
-                        shareValue: participant.shareValue
-                    )
-                }
-                
-                return ExpenseInput(
-                    id: expense.remoteId,
-                    ledgerId: ledger.remoteId,
-                    payerId: expense.payerId,
-                    title: expense.title,
-                    note: expense.note,
-                    category: expense.category,
-                    amountMinorUnits: expense.amountMinorUnits,
-                    currency: expense.currency,
-                    date: expense.date,
-                    splitStrategy: expense.splitStrategy,
-                    metadata: expense.metadata,
-                    participants: participants,
-                    isSettlement: expense.isSettlement == true  // nil 或 false 都视为非清账记录
-                )
-            }
+            let expenses = rawExpenses.map { ExpenseInput($0, participants: participantsByExpense[$0.remoteId] ?? []) }
             
             newLedgerInfos[ledger.remoteId] = LedgerInfo(
                 id: ledger.remoteId,
@@ -243,20 +234,8 @@ final class AppRootViewModel: ObservableObject {
         ExpenseFormScreenModel(root: self, ledgerId: ledgerId)
     }
 
-    func makeSettlementViewModel(ledgerId: UUID) -> SettlementScreenModel {
-        SettlementScreenModel(root: self, ledgerId: ledgerId)
-    }
-
-    func makeMemberDetailViewModel(memberId: UUID, ledgerId: UUID) -> MemberDetailScreenModel {
-        MemberDetailScreenModel(root: self, ledgerId: ledgerId, memberId: memberId)
-    }
-
     func makeFriendListViewModel() -> FriendListScreenModel {
         FriendListScreenModel(root: self)
-    }
-
-    func makeRecordsViewModel() -> RecordsScreenModel {
-        RecordsScreenModel(root: self)
     }
 
     func makeSettingsViewModel() -> SettingsScreenModel {
@@ -301,11 +280,6 @@ final class AppRootViewModel: ObservableObject {
         return success
     }
 
-    func deleteFriends(at offsets: IndexSet) {
-        let ids = offsets.compactMap { friends.indices.contains($0) ? friends[$0].id : nil }
-        deleteFriends(ids: ids)
-    }
-
     func deleteFriends(ids: [UUID]) {
         guard let dataManager = dataManager else { return }
         for id in ids {
@@ -316,6 +290,8 @@ final class AppRootViewModel: ObservableObject {
 
     func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String? = nil) {
         guard let dataManager = dataManager else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
         dataManager.updateFriend(id: id, name: name, emoji: emoji, currency: currency)
         loadFromPersistence()
     }
@@ -356,7 +332,7 @@ final class AppRootViewModel: ObservableObject {
 
     func ledgerDetailData(ledgerId: UUID, filters: LedgerFilterState) -> LedgerDetailViewData {
         guard let info = ledgerInfos[ledgerId] else {
-            return LedgerDetailViewData(id: ledgerId, name: L.defaultUnknown.localized, currency: settings.defaultCurrency, totalSpentDisplay: "-", filterSummary: filters.summaryDescription)
+            return LedgerDetailViewData(id: ledgerId, name: L.defaultUnknown.localized, currency: settings.defaultCurrency, totalSpentDisplay: "-")
         }
         let locale = Locale(identifier: localeIdentifier)
         let filtered = apply(filters: filters, to: info.expenses)
@@ -369,8 +345,7 @@ final class AppRootViewModel: ObservableObject {
         return LedgerDetailViewData(id: info.id,
                                     name: info.name,
                                     currency: info.currency,
-                                    totalSpentDisplay: totalDisplay,
-                                    filterSummary: filters.summaryDescription)
+                                    totalSpentDisplay: totalDisplay)
     }
 
     func netBalancesViewData(ledgerId: UUID, filters: LedgerFilterState) -> [NetBalanceViewData] {
@@ -415,10 +390,6 @@ final class AppRootViewModel: ObservableObject {
         return String(format: L.defaultClearBalanceTransfer.localized, payerName, receiverDisplay)
     }
 
-    func allLedgerRecords() -> [LedgerRecordViewData] {
-        ledgerInfos.values.flatMap { records(from: $0) }.sorted { $0.date > $1.date }
-    }
-
     private func records(from info: LedgerInfo) -> [LedgerRecordViewData] {
         let locale = Locale(identifier: localeIdentifier)
         return info.expenses.map { expense in
@@ -441,7 +412,8 @@ final class AppRootViewModel: ObservableObject {
                                         date: expense.date,
                                         category: expense.category,
                                         payerName: payerName,
-                                        splitModeDisplay: splitLabel)
+                                        splitModeDisplay: splitLabel,
+                                        isSettlement: expense.isSettlement)
         }.sorted { $0.date > $1.date }
     }
 
@@ -466,11 +438,6 @@ final class AppRootViewModel: ObservableObject {
         loadFromPersistence()
     }
 
-    func updateSettings(with state: SettingsViewState) {
-        // 语言始终跟随系统，不做任何语言设置更新
-        objectWillChange.send()
-    }
-    
     func clearAllData() {
         guard let dataManager = dataManager else { return }
         dataManager.clearAllData()
@@ -491,6 +458,8 @@ final class AppRootViewModel: ObservableObject {
     
     func updateUserProfile(name: String, emoji: String, currency: CurrencyCode) {
         guard let dataManager = dataManager else { return }
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
         dataManager.updateUserProfile(name: name, emoji: emoji, currency: currency)
         loadFromPersistence()
     }
@@ -553,7 +522,8 @@ final class AppRootViewModel: ObservableObject {
 
     private func computeNetBalances(ledgerId: UUID, filters: LedgerFilterState) throws -> [UUID: Int] {
         guard let info = ledgerInfos[ledgerId] else { return [:] }
-        let filtered = apply(filters: filters, to: info.expenses)
+        // 没有参与者的支出不影响谁欠谁；留着会让整本账都算不出来
+        let filtered = apply(filters: filters, to: info.expenses).filter { !$0.participants.isEmpty }
         return try SettlementCalculator.computeNetBalances(ledgerCurrency: info.currency,
                                                             expenses: filtered,
                                                             settings: settings)
@@ -631,31 +601,5 @@ final class AppRootViewModel: ObservableObject {
             result[entry.key.uuidString] = entry.value
         }
         defaults.set(countDict, forKey: Self.archivedLedgerExpenseCountKey)
-    }
-    
-    func memberBreakdown(ledgerId: UUID, memberId: UUID) -> (breakdown: [CategoryBreakdown], timeline: [TimeSeriesPoint]) {
-        guard let info = ledgerInfos[ledgerId] else { return ([], []) }
-        let expenses = info.expenses.filter { expense in
-            expense.payerId == memberId || expense.participants.contains(where: { $0.userId == memberId })
-        }
-        let totalMinor = expenses.reduce(0) { $0 + $1.amountMinorUnits }
-        
-        let categoryGroups = Dictionary(grouping: expenses, by: { $0.category })
-        let breakdown = categoryGroups.map { (category: ExpenseCategory, categoryExpenses: [ExpenseInput]) -> CategoryBreakdown in
-            let subtotal = categoryExpenses.reduce(0) { $0 + $1.amountMinorUnits }
-            let percentage = totalMinor == 0 ? 0 : Double(subtotal) / Double(totalMinor)
-            return CategoryBreakdown(category: category, totalMinorUnits: subtotal, percentage: percentage)
-        }.sorted { $0.totalMinorUnits > $1.totalMinorUnits }
-
-        let calendar = Calendar.current
-        let dateGroups = Dictionary(grouping: expenses) { (expense: ExpenseInput) -> Date in
-            calendar.startOfDay(for: expense.date)
-        }
-        let timeline = dateGroups.map { (date: Date, dateExpenses: [ExpenseInput]) -> TimeSeriesPoint in
-            let amount = dateExpenses.reduce(0) { $0 + $1.amountMinorUnits }
-            return TimeSeriesPoint(date: date, amountMinorUnits: amount)
-        }.sorted { $0.date < $1.date }
-        
-        return (breakdown, timeline)
     }
 }

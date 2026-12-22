@@ -22,7 +22,7 @@ extension PersonalLedgerStore {
         var totals: [String: Int] = [:]
         for transaction in transactions {
             let currency = currency(for: transaction.accountId)
-            let converted = convertToDisplay(minorUnits: transaction.amountMinorUnits, currency: currency, fxRate: transaction.fxRate)
+            let converted = convertToDisplay(transaction, accountCurrency: currency)
             totals[transaction.categoryKey, default: 0] += converted
         }
         return totals
@@ -37,7 +37,7 @@ extension PersonalLedgerStore {
             let dayStart = calendar.startOfDay(for: transaction.occurredAt)
             var bucket = daily[dayStart] ?? (income: 0, expense: 0)
             let currency = currency(for: transaction.accountId)
-            let converted = convertToDisplay(minorUnits: transaction.amountMinorUnits, currency: currency, fxRate: transaction.fxRate)
+            let converted = convertToDisplay(transaction, accountCurrency: currency)
             switch transaction.kind {
             case .income:
                 bucket.income += converted

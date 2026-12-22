@@ -72,18 +72,18 @@ final class PersonalLedgerSettingsViewModel: ObservableObject {
         primaryCurrency = prefs.primaryDisplayCurrency
         defaultFXPrecision = prefs.defaultFXPrecision
         if let rate = prefs.defaultFXRate {
-            defaultFXRateText = NSDecimalNumber(decimal: rate).stringValue
+            defaultFXRateText = NumberParsing.editableString(from: rate)
         } else {
             defaultFXRateText = ""
         }
         if let defaultFee = prefs.defaultConversionFee, defaultFee != 0 {
-            defaultFeeText = NSDecimalNumber(decimal: defaultFee).stringValue
+            defaultFeeText = NumberParsing.editableString(from: defaultFee)
         } else {
             defaultFeeText = ""
         }
         countFeeInStats = prefs.countFeeInStats
         feeCategoryKey = prefs.defaultFeeCategoryKey ?? "fees"
-        fxRates = Dictionary(uniqueKeysWithValues: prefs.fxRates.map { ($0.key, NSDecimalNumber(decimal: $0.value).stringValue) })
+        fxRates = Dictionary(uniqueKeysWithValues: prefs.fxRates.map { ($0.key, NumberParsing.editableString(from: $0.value)) })
         if prefs.fxSource != .manual {
             do {
                 try store.updatePreferences { preferences in

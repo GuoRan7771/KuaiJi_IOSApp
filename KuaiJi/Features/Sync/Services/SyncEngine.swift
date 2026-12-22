@@ -20,52 +20,31 @@ struct SyncEngine {
         guard let currentUser = dataManager.currentUser else { 
             return nil 
         }
-        
-        
+
         var syncLedgers: [SyncLedger] = []
+        // 一次取出全部参与者，避免每笔支出单独查询
+        let participantsByExpense = dataManager.participantsGroupedByExpense()
         
         // 遍历所有账本
         for ledger in dataManager.allLedgers {
             let members = dataManager.getLedgerMembers(ledgerId: ledger.remoteId)
             
-            members.forEach { member in
-            }
-            
             // 检查当前用户是否是该账本的成员（使用 remoteId 比较更可靠）
             let isMember = members.contains(where: { $0.remoteId == currentUser.remoteId })
-            
-            
+
             guard isMember else {
                 continue  // 跳过不相关的账本
             }
-            
-            
+
             // 获取账本的所有支出（包含清账记录）
             let expenses = dataManager.getLedgerExpenses(ledgerId: ledger.remoteId)
-            
-            
+
             // 转换为同步格式
             let syncExpenses = expenses.map { expense -> SyncExpense in
-                let participants = dataManager.getExpenseParticipants(expenseId: expense.remoteId)
+                let participants = participantsByExpense[expense.remoteId] ?? []
                 
                 // 计算实际的分摊金额（避免重新计算导致不一致）
-                let expenseInput = ExpenseInput(
-                    id: expense.remoteId,
-                    ledgerId: expense.ledgerId,
-                    payerId: expense.payerId,
-                    title: expense.title,
-                    note: expense.note,
-                    category: expense.category,
-                    amountMinorUnits: expense.amountMinorUnits,
-                    currency: expense.currency,
-                    date: expense.date,
-                    splitStrategy: expense.splitStrategy,
-                    metadata: expense.metadata,
-                    participants: participants.map { p in
-                        ExpenseParticipantShare(userId: p.userId, shareType: p.shareType, shareValue: p.shareValue)
-                    },
-                    isSettlement: expense.isSettlement == true
-                )
+                let expenseInput = ExpenseInput(expense, participants: participants)
                 
                 // 使用SettlementCalculator计算实际分摊
                 let settings = LedgerSettings(defaultCurrency: ledger.currency)
@@ -149,8 +128,7 @@ struct SyncEngine {
         currentUserId: String
     ) -> SyncResult {
         var result = SyncResult()
-        
-        
+
         guard let currentUser = dataManager.currentUser else {
             return result
         }
@@ -171,81 +149,83 @@ struct SyncEngine {
             }
         }
         
-        for syncLedger in syncPackage.ledgers {
-            syncLedger.members.forEach { member in
-            }
-            
-            // 检查账本是否包含当前用户（使用 userId 字符串比较）
-            let includesCurrentUser = syncLedger.members.contains { $0.userId == currentUser.userId }
-            
-            
-            guard includesCurrentUser else {
-                continue
-            }
-            
-            
-            // 1. 添加缺失的朋友
-            var friendsAdded = false
-            for member in syncLedger.members {
-                // 跳过自己
-                guard member.userId != currentUserId else { continue }
-                
-                // 检查朋友是否已存在（基于 userId）
-                let friendExists = dataManager.allFriends.contains { $0.userId == member.userId }
-                
-                // 无论是否已存在，都调用带更新逻辑的方法；存在则更新资料，不存在则新增
-                let didAddOrUpdate = dataManager.addFriendFromQRCode(
-                    userId: member.userId,
-                    name: member.name,
-                    emoji: member.avatarEmoji,
-                    currency: member.currency
-                )
-                if didAddOrUpdate && !friendExists {
-                    result.addedFriends += 1
-                    friendsAdded = true
+        // 支出批量写入，结束后统一保存刷新一次；已存在的支出 ID 只查询一次
+        var existingExpenseIds = dataManager.allExpenseIds()
+        dataManager.performSyncBatch {
+            for syncLedger in syncPackage.ledgers {
+                // 检查账本是否包含当前用户（使用 userId 字符串比较）
+                let includesCurrentUser = syncLedger.members.contains { $0.userId == currentUser.userId }
+
+                guard includesCurrentUser else {
+                    continue
                 }
-            }
-            
-            // 如果添加了新朋友，需要重新加载以确保后续逻辑能找到这些朋友
-            if friendsAdded {
-                dataManager.loadData()
-            }
-            
-            // 创建成员映射表：同步数据中的remoteId → 本地的remoteId
-            var memberMapping: [UUID: UUID] = [:]
-            for syncMember in syncLedger.members {
-                if syncMember.userId == currentUser.userId {
-                    // 当前用户
-                    memberMapping[syncMember.remoteId] = currentUser.remoteId
-                } else {
-                    // 朋友用户
-                    if let friend = dataManager.allFriends.first(where: { $0.userId == syncMember.userId }) {
-                        memberMapping[syncMember.remoteId] = friend.remoteId
-                    } else {
+
+                // 1. 添加缺失的朋友
+                var friendsAdded = false
+                for member in syncLedger.members {
+                    // 跳过自己
+                    guard member.userId != currentUserId else { continue }
+                
+                    // 检查朋友是否已存在（基于 userId）
+                    let friendExists = dataManager.allFriends.contains { $0.userId == member.userId }
+                
+                    // 无论是否已存在，都调用带更新逻辑的方法；存在则更新资料，不存在则新增
+                    let didAddOrUpdate = dataManager.addFriendFromQRCode(
+                        userId: member.userId,
+                        name: member.name,
+                        emoji: member.avatarEmoji,
+                        currency: member.currency
+                    )
+                    if didAddOrUpdate && !friendExists {
+                        result.addedFriends += 1
+                        friendsAdded = true
                     }
                 }
-            }
             
-            // 2. 检查账本是否存在
-            let ledgerExists = dataManager.allLedgers.contains { $0.remoteId == syncLedger.ledgerId }
-            
-            if ledgerExists {
-                // 账本已存在，合并支出记录
-                let addedCount = mergeExpenses(syncLedger.expenses, into: dataManager, memberMapping: memberMapping)
-                result.addedExpenses += addedCount
-                if addedCount > 0 {
-                    result.updatedLedgers += 1
+                // 如果添加了新朋友，需要重新加载以确保后续逻辑能找到这些朋友
+                if friendsAdded {
+                    dataManager.loadData()
                 }
-            } else {
-                // 账本不存在，创建新账本
-                let (success, mapping) = createLedgerFromSync(syncLedger, into: dataManager, currentUserId: currentUserId)
-                if success {
-                    result.addedLedgers += 1
-                    // 创建账本后，使用返回的映射来添加支出
-                    let expenseCount = addExpensesWithMapping(syncLedger.expenses, into: dataManager, memberMapping: mapping)
-                    result.addedExpenses += expenseCount
+            
+                // 创建成员映射表：同步数据中的remoteId → 本地的remoteId
+                var memberMapping: [UUID: UUID] = [:]
+                for syncMember in syncLedger.members {
+                    if syncMember.userId == currentUser.userId {
+                        // 当前用户
+                        memberMapping[syncMember.remoteId] = currentUser.remoteId
+                    } else {
+                        // 朋友用户
+                        if let friend = dataManager.allFriends.first(where: { $0.userId == syncMember.userId }) {
+                            memberMapping[syncMember.remoteId] = friend.remoteId
+                        } else {
+                        }
+                    }
+                }
+            
+                // 2. 检查账本是否存在
+                let ledgerExists = dataManager.allLedgers.contains { $0.remoteId == syncLedger.ledgerId }
+            
+                if ledgerExists {
+                    // 账本已存在，合并支出记录
+                    let addedCount = mergeExpenses(syncLedger.expenses, into: dataManager, memberMapping: memberMapping, existingExpenseIds: &existingExpenseIds)
+                    result.addedExpenses += addedCount
+                    if addedCount > 0 {
+                        result.updatedLedgers += 1
+                    }
                 } else {
-                    result.errors.append("创建账本失败: \(syncLedger.ledgerName)")
+                    // 账本不存在，创建新账本
+                    let (success, mapping) = createLedgerFromSync(syncLedger, into: dataManager, currentUserId: currentUserId)
+                    if success {
+                        result.addedLedgers += 1
+                        // 创建账本后，使用返回的映射来添加支出
+                        for expense in syncLedger.expenses {
+                            insertExpense(expense, into: dataManager, memberMapping: mapping)
+                        }
+                        existingExpenseIds.formUnion(syncLedger.expenses.map { $0.remoteId })
+                        result.addedExpenses += syncLedger.expenses.count
+                    } else {
+                        result.errors.append(L.syncErrorCreateLedger.localized(syncLedger.ledgerName))
+                    }
                 }
             }
         }
@@ -255,61 +235,13 @@ struct SyncEngine {
     
     // MARK: - 私有辅助方法
     
-    private static func mergeExpenses(_ syncExpenses: [SyncExpense], into dataManager: PersistentDataManager, memberMapping: [UUID: UUID]) -> Int {
+    /// 只添加本地还没有的支出，返回添加的数量
+    private static func mergeExpenses(_ syncExpenses: [SyncExpense], into dataManager: PersistentDataManager, memberMapping: [UUID: UUID], existingExpenseIds: inout Set<UUID>) -> Int {
         var addedCount = 0
-        
-        for syncExpense in syncExpenses {
-            // 检查支出是否已存在（基于 remoteId）
-            let exists = dataManager.expenseExists(expenseId: syncExpense.remoteId)
-            
-            if !exists {
-                // 映射payerId到本地UUID
-                let localPayerId = memberMapping[syncExpense.payerId] ?? syncExpense.payerId
-                
-                
-                // 映射参与者UUID到本地UUID，并使用实际分摊金额
-                let participants = syncExpense.participants.map { participant in
-                    let localUserId = memberMapping[participant.userId] ?? participant.userId
-                    
-                    // 使用实际分摊金额，避免重新计算导致不一致
-                    if let actualShare = participant.actualShareMinorUnits {
-                        let shareDecimal = SettlementMath.decimal(fromMinorUnits: actualShare, scale: 2)
-                        return ExpenseParticipantShare(
-                            userId: localUserId,
-                            shareType: .custom,  // 使用custom类型
-                            shareValue: shareDecimal  // 精确的分摊金额
-                        )
-                    } else {
-                        return ExpenseParticipantShare(
-                            userId: localUserId,
-                            shareType: participant.shareType,
-                            shareValue: participant.shareValue
-                        )
-                    }
-                }
-                
-                dataManager.addExpenseFromSync(
-                    expenseId: syncExpense.remoteId,
-                    ledgerId: syncExpense.ledgerId,
-                    payerId: localPayerId,  // 使用映射后的本地UUID
-                    title: syncExpense.title,
-                    amount: SettlementMath.decimal(fromMinorUnits: syncExpense.amountMinorUnits, scale: 2),
-                    currency: syncExpense.currency,
-                    date: syncExpense.date,
-                    category: syncExpense.category,
-                    note: syncExpense.note,
-                    splitStrategy: syncExpense.splitStrategy,
-                    includePayer: syncExpense.metadata.includePayer ?? true,
-                    participants: participants,
-                    isSettlement: syncExpense.isSettlement,
-                    createdAt: syncExpense.createdAt,
-                    updatedAt: syncExpense.updatedAt
-                )
-                
-                addedCount += 1
-            }
+        for syncExpense in syncExpenses where existingExpenseIds.insert(syncExpense.remoteId).inserted {
+            insertExpense(syncExpense, into: dataManager, memberMapping: memberMapping)
+            addedCount += 1
         }
-        
         return addedCount
     }
     
@@ -349,8 +281,7 @@ struct SyncEngine {
         guard !memberIds.isEmpty else {
             return (false, [:])
         }
-        
-        
+
         // 创建账本（使用原始ID和时间戳）
         dataManager.createLedgerFromSync(
             ledgerId: syncLedger.ledgerId,
@@ -360,66 +291,51 @@ struct SyncEngine {
             createdAt: syncLedger.createdAt,
             updatedAt: syncLedger.updatedAt
         )
-        
-        
+
         return (true, memberMapping)
     }
     
-    private static func addExpensesWithMapping(
-        _ syncExpenses: [SyncExpense],
-        into dataManager: PersistentDataManager,
-        memberMapping: [UUID: UUID]
-    ) -> Int {
-        var addedCount = 0
-        
-        for syncExpense in syncExpenses {
-            // 映射payerId到本地UUID
-            let localPayerId = memberMapping[syncExpense.payerId] ?? syncExpense.payerId
+    private static func insertExpense(_ syncExpense: SyncExpense, into dataManager: PersistentDataManager, memberMapping: [UUID: UUID]) {
+        // 映射payerId到本地UUID
+        let localPayerId = memberMapping[syncExpense.payerId] ?? syncExpense.payerId
+
+        // 映射参与者UUID到本地UUID，并使用实际分摊金额
+        let participants = syncExpense.participants.map { participant in
+            let localUserId = memberMapping[participant.userId] ?? participant.userId
             
-            
-            // 映射参与者UUID到本地UUID，并使用实际分摊金额
-            let participants = syncExpense.participants.map { participant in
-                let localUserId = memberMapping[participant.userId] ?? participant.userId
-                
-                // 使用实际分摊金额，避免重新计算导致不一致
-                if let actualShare = participant.actualShareMinorUnits {
-                    let shareDecimal = SettlementMath.decimal(fromMinorUnits: actualShare, scale: 2)
-                    return ExpenseParticipantShare(
-                        userId: localUserId,
-                        shareType: .custom,  // 使用custom类型
-                        shareValue: shareDecimal  // 精确的分摊金额
-                    )
-                } else {
-                    return ExpenseParticipantShare(
-                        userId: localUserId,
-                        shareType: participant.shareType,
-                        shareValue: participant.shareValue
-                    )
-                }
+            // 使用实际分摊金额，避免重新计算导致不一致
+            if let actualShare = participant.actualShareMinorUnits {
+                let shareDecimal = SettlementMath.decimal(fromMinorUnits: actualShare, scale: 2)
+                return ExpenseParticipantShare(
+                    userId: localUserId,
+                    shareType: .custom,  // 使用custom类型
+                    shareValue: shareDecimal  // 精确的分摊金额
+                )
+            } else {
+                return ExpenseParticipantShare(
+                    userId: localUserId,
+                    shareType: participant.shareType,
+                    shareValue: participant.shareValue
+                )
             }
-            
-            dataManager.addExpenseFromSync(
-                expenseId: syncExpense.remoteId,
-                ledgerId: syncExpense.ledgerId,
-                payerId: localPayerId,
-                title: syncExpense.title,
-                amount: SettlementMath.decimal(fromMinorUnits: syncExpense.amountMinorUnits, scale: 2),
-                currency: syncExpense.currency,
-                date: syncExpense.date,
-                category: syncExpense.category,
-                note: syncExpense.note,
-                splitStrategy: syncExpense.splitStrategy,
-                includePayer: syncExpense.metadata.includePayer ?? true,
-                participants: participants,
-                isSettlement: syncExpense.isSettlement,
-                createdAt: syncExpense.createdAt,
-                updatedAt: syncExpense.updatedAt
-            )
-            
-            addedCount += 1
         }
         
-        return addedCount
+        dataManager.addExpenseFromSync(
+            expenseId: syncExpense.remoteId,
+            ledgerId: syncExpense.ledgerId,
+            payerId: localPayerId,
+            title: syncExpense.title,
+            amount: SettlementMath.decimal(fromMinorUnits: syncExpense.amountMinorUnits, scale: 2),
+            currency: syncExpense.currency,
+            date: syncExpense.date,
+            category: syncExpense.category,
+            note: syncExpense.note,
+            splitStrategy: syncExpense.splitStrategy,
+            includePayer: syncExpense.metadata.includePayer ?? true,
+            participants: participants,
+            isSettlement: syncExpense.isSettlement,
+            createdAt: syncExpense.createdAt,
+            updatedAt: syncExpense.updatedAt
+        )
     }
 }
-

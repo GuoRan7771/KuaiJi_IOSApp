@@ -58,6 +58,11 @@ final class PersonalAccountsViewModel: ObservableObject {
         }
     }
 
+    /// 账户名下的记录和转账数量。
+    func entryCount(_ id: UUID) -> Int {
+        (try? store.entryCount(forAccount: id)) ?? 0
+    }
+
     func deleteAccount(_ id: UUID) async {
         do {
             try store.deleteAccount(id: id)
@@ -128,12 +133,15 @@ final class PersonalAccountFormViewModel: ObservableObject {
                                          status: account.status)
             isEditing = true
         } else {
-            draft = PersonalAccountDraft()
+            draft = PersonalAccountDraft(currency: store.safePrimaryDisplayCurrency())
             isEditing = false
         }
     }
 
+    private var hasSaved = false
+
     func submit() async -> Bool {
+        guard !isSaving, !hasSaved else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -145,6 +153,7 @@ final class PersonalAccountFormViewModel: ObservableObject {
             } else {
                 _ = try store.createAccount(from: draft)
             }
+            hasSaved = true
             return true
         } catch {
             errorMessage = error.localizedDescription

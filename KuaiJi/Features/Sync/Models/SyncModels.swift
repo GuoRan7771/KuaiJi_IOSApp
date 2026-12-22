@@ -21,6 +21,8 @@ struct SyncPackage: Codable {
     var senderCurrency: CurrencyCode? = nil
     var timestamp: Date
     var ledgers: [SyncLedger]
+    // 新增：发送方收到回传后会发送 SyncAck（旧版本没有该字段，视为不支持）
+    var supportsAck: Bool? = nil
 }
 
 struct SyncLedger: Codable {
@@ -97,10 +99,6 @@ struct SyncResult {
     var addedExpenses: Int = 0
     var addedFriends: Int = 0
     var errors: [String] = []
-    
-    var isSuccess: Bool {
-        return errors.isEmpty
-    }
     
     var summary: String {
         var lines: [String] = []

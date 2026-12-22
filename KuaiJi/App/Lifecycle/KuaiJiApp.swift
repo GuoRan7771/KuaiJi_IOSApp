@@ -29,6 +29,11 @@ private enum DeepLinkParser {
     }
 }
 
+/// 数据库打不开时 app 用临时存储运行，这时记的账不会保存，必须让用户知道。
+enum StorageStatus {
+    @MainActor static var isTemporary = false
+}
+
 @main
 struct KuaiJiApp: App {
     @StateObject private var rootViewModel = AppRootViewModel()
@@ -38,33 +43,25 @@ struct KuaiJiApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     
     init() {
-        let container = sharedModelContainer
+        let container = Self.modelContainer
         _personalLedgerRoot = StateObject(wrappedValue: PersonalLedgerRootViewModel(modelContext: container.mainContext, defaultCurrency: .cny))
     }
 
-    var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            UserProfile.self,
-            Ledger.self,
-            Membership.self,
-            Expense.self,
-            ExpenseParticipant.self,
-            BalanceSnapshot.self,
-            TransferPlan.self,
-            AuditLog.self,
-            PersonalCategoryDefinition.self,
-            PersonalAccount.self,
-            PersonalTransaction.self,
-            AccountTransfer.self,
-            PersonalRecordTemplate.self,
-            PersonalPreferences.self
-        ])
+    @State private var showsStorageWarning = false
+
+    @MainActor static let modelContainer: ModelContainer = {
+        let schema = Schema(AppSchema.allModels)
+        #if DEBUG
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: DemoData.isEnabled)
+        #else
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
+        #endif
         do {
             return try ModelContainer(for: schema, configurations: [configuration])
         } catch {
             debugLog("SwiftData container init failed: \(error)")
             // Fallback to in-memory container to keep app usable
+            StorageStatus.isTemporary = true
             let fallbackConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
             if let container = try? ModelContainer(for: schema, configurations: [fallbackConfig]) {
                 return container
@@ -91,6 +88,10 @@ struct KuaiJiApp: App {
                         if let manager = appState.dataManager {
                             manager.completeOnboarding(name: name, emoji: emoji, currency: currency)
                             rootViewModel.setDataManager(manager)
+                            // 与启动时的同步一致：个人账本主币种跟随个人资料币种，无需重启即可生效
+                            try? personalLedgerRoot.store.updatePreferences { prefs in
+                                prefs.primaryDisplayCurrency = currency
+                            }
                             appState.showOnboarding = false
                         }
                     }
@@ -105,11 +106,16 @@ struct KuaiJiApp: App {
             }
             .onAppear {
                 KeyboardDismissInstaller.installIfNeeded()
+                StoreKitManager.shared.listenForUpdates()
+                showsStorageWarning = StorageStatus.isTemporary
                 // 设置 AppDelegate 的 appState 引用
                 AppDelegate.appState = appState
                 
                 if appState.dataManager == nil {
-                    let manager = PersistentDataManager(modelContext: sharedModelContainer.mainContext)
+                    let manager = PersistentDataManager(modelContext: Self.modelContainer.mainContext)
+                    #if DEBUG
+                    DemoData.fill(manager: manager, store: personalLedgerRoot.store, context: Self.modelContainer.mainContext)
+                    #endif
                     appState.dataManager = manager
                     rootViewModel.bind(appState: appState)
                     
@@ -133,6 +139,7 @@ struct KuaiJiApp: App {
                 
                 // 处理启动时的 Quick Action（如果有）
                 if let shortcutItem = appDelegate.launchShortcutItem {
+                    appDelegate.launchShortcutItem = nil
                     debugLog("📲 处理启动时的 Quick Action")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         appState.handleQuickAction(shortcutItem.type)
@@ -143,6 +150,7 @@ struct KuaiJiApp: App {
                 appState.processPendingShortcutTriggers()
             }
             .background(Color.appBackground)
+            .readsDuoEnvironment()
             .onOpenURL { url in
                 if let action = DeepLinkParser.quickAction(for: url) {
                     debugLog("🔗 通过 URL Scheme 收到动作:", action.rawValue)
@@ -153,13 +161,20 @@ struct KuaiJiApp: App {
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                 appState.processPendingShortcutTriggers()
             }
+            .background {
+                Color.clear.alert(L.storageWarningTitle.localized, isPresented: $showsStorageWarning) {
+                    Button(L.ok.localized, role: .cancel) { }
+                } message: {
+                    Text(L.storageWarningMessage.localized)
+                }
+            }
             .alert(isPresented: Binding(get: { (appState.iapAlertMessage?.isEmpty == false) && !appState.isSupportSheetVisible }, set: { _ in appState.iapAlertTitle = nil; appState.iapAlertMessage = nil })) {
                 Alert(title: Text(appState.iapAlertTitle ?? L.supportPurchaseTitle.localized),
                       message: Text(appState.iapAlertMessage ?? ""),
                       dismissButton: .default(Text(L.ok.localized)))
             }
         }
-        .modelContainer(sharedModelContainer)
+        .modelContainer(Self.modelContainer)
     }
 }
 
@@ -321,7 +336,13 @@ class AppState: ObservableObject {
 
         switch action {
         case .quickAddExpense:
-            let target = getQuickActionTarget()
+            // 还在首次设置，没有地方可以记账
+            guard !showOnboarding, !showWelcomeGuide else { return }
+            // 没设置默认账本，或者那个账本已经删了：记到个人账本
+            var target = getQuickActionTarget() ?? .personal
+            if case .shared(let id) = target, dataManager?.allLedgers.contains(where: { $0.remoteId == id }) != true {
+                target = .personal
+            }
             debugLog("📱 设置 quickActionTarget:", String(describing: target))
             quickActionTarget = target
         case .dataManagement:

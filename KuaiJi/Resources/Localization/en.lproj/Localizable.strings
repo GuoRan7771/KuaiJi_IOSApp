@@ -17,7 +17,6 @@
 "tab.settings" = "Settings";
 
 /* Ledger List */
-"ledgers.title" = "Shared Ledgers";
 "ledgers.pageTitle" = "Shared Ledgers";
 "ledgers.new" = "New";
 "ledgers.recentUpdates" = "Recent Updates";
@@ -43,27 +42,17 @@
 
 /* Ledger Details */
 "ledger.totalSpent" = "Total Spent";
-"ledger.members" = "Members";
-"ledger.netAmount" = "Net Amount";
 "ledger.addExpense" = "Add Expense";
-"ledger.viewRecords" = "View Records";
-"ledger.generatePlan" = "Generate Minimum Transfer Plan";
-"ledger.member" = "Member %@";
-"ledger.balances" = "Net Balances";
 
 /* Add Expense */
 "expense.title" = "New Expense";
 "expense.basicInfo" = "Basic Info";
 "expense.purpose" = "Purpose";
-"expense.purposePlaceholder" = "e.g.: Dinner / Taxi";
 "income.source" = "Source";
 "expense.date" = "Date";
 "expense.amount" = "Amount";
 "expense.category" = "Category";
-"expense.participants" = "Participants: %@";
-"expense.noMembers" = "No members";
 "expense.splitMethod" = "Split Method";
-"expense.preview" = "Payment Preview";
 
 /* Split Methods */
 "split.meAllAA" = "I Pay · Everyone Split";
@@ -104,11 +93,9 @@
 "category.other" = "Other";
 
 /* Settlement */
-"settlement.title" = "Settlement Plan";
 "settlement.currentNet" = "Current Net";
 "settlement.minTransfers" = "Minimum Transfers";
 "settlement.allSettled" = "All Settled";
-"settlement.transfer" = "%@ → %@";
 
 /* Records */
 "records.title" = "Transaction Records";
@@ -128,8 +115,6 @@
 /* Settings */
 "settings.title" = "Settings";
 "settings.language" = "Language";
-"settings.languageLabel" = "Language";
-"settings.languageDesc" = "Tap to change language in System Settings";
 "settings.quickActionSection" = "Quick Actions";
 "settings.defaultLedger" = "Default Ledger";
 "settings.defaultLedgerNone" = "Not Set";
@@ -139,7 +124,6 @@
 "settings.exportData" = "Export All Data";
 "settings.exportDataDesc" = "Export all data to a file for backup";
 "settings.importData" = "Import All Data";
-"settings.importDataDesc" = "Restore data from backup file";
 "settings.exportSharedCSV" = "Export shared ledger CSV";
 "settings.exportSharedCSV.emptyTitle" = "No shared ledgers";
 "settings.exportSharedCSV.emptyMessage" = "Create a shared ledger first before exporting.";
@@ -147,7 +131,6 @@
 
 /* Support Me */
 "support.title" = "Support Me";
-"support.subtitle" = "Thank you!";
 "support.disclaimer" = "I’m a solo developer, I usually get hungry, but once I’m full, I start adding new features and fixing bugs! LoL!";
 "support.noFeatureNote" = "Tips do not unlock extra features. The full app remains free to use.";
 "support.coffee" = "Coffee";
@@ -156,21 +139,10 @@
 "support.purchase.title" = "Purchase";
 "support.purchase.success" = "Thanks for your support! The purchase was successful.";
 "support.purchase.failed" = "Purchase failed. Please try again later.";
-"support.purchase.cancelled" = "Purchase cancelled.";
 "support.purchase.pending" = "Purchase is pending. If Ask to Buy is enabled, please wait for approval.";
 "support.success" = "Thanks for your support!";
 
 /* Rate App */
-"rate.title" = "Enjoy KuaiJi?";
-"rate.subtitle" = "Your rating and review help more friends discover the app.";
-"rate.inAppAction" = "Rate inside the app";
-"rate.reviewPlaceholder" = "Share what you love or what we can improve";
-"rate.copyHint" = "We'll copy the text so you can paste it after opening the App Store.";
-"rate.writeReview" = "Go to App Store to write a review";
-"rate.copied" = "Copied. Paste it in the App Store review box.";
-"rate.storeMissing.title" = "App Store link unavailable";
-"rate.storeMissing.message" = "Set APP_STORE_ID in Info.plist to open the App Store review page.";
-"settings.exportSuccess" = "Export Successful";
 "settings.exportError" = "Export Failed";
 "settings.exportErrorMessage" = "Unable to create export file";
 "settings.importSuccess" = "Import Successful";
@@ -207,12 +179,6 @@
 "eraseAllData.confirmTitle" = "Confirm Erase All";
 "eraseAllData.confirmMessage" = "This will wipe all data and preferences. The app will return to first-launch state. Continue?";
 
-/* Language Options */
-"language.system" = "System";
-"language.chinese" = "中文 (简体)";
-"language.english" = "English";
-"language.french" = "Français";
-
 /* Contact Page */
 "contact.author" = "Guo";
 "contact.email" = "rangertars777@gmail.com";
@@ -222,7 +188,6 @@
 "contact.email.subtitle" = "Feedback & support";
 "contact.rednote.subtitle" = "Rednote profile";
 "contact.github.subtitle" = "Source code";
-"contact.support.subtitle" = "Privacy policy and tech support";
 
 /* Onboarding */
 "onboarding.title" = "Set Up Your Profile";
@@ -231,13 +196,8 @@
 "onboarding.namePlaceholder" = "Enter your name or nickname";
 "onboarding.nameFooter" = "Used to identify you in ledgers (required)";
 "onboarding.currencySection" = "Currency";
-"onboarding.currencyPicker" = "Select Currency";
 "onboarding.currencyFooter" = "Set your most commonly used currency";
-"onboarding.currency.cny" = "¥ CNY";
-"onboarding.currency.usd" = "$ USD";
-"onboarding.currency.eur" = "€ EUR";
 "onboarding.avatarSection" = "Select Avatar";
-"onboarding.currentAvatar" = "Current Avatar";
 "onboarding.avatarFooter" = "Choose an Emoji as your avatar";
 "onboarding.allEmojis" = "All Emojis";
 "onboarding.startButton" = "Get Started";
@@ -286,7 +246,6 @@
 "ledger.card.allButton" = "All";
 "ledger.card.noRecords" = "No records yet";
 "ledger.card.memberTotalSpent" = "Total Spent";
-"ledger.card.viewTransferPlan" = "View Transfer Plan";
 "ledger.card.clearBalances" = "Clear Balances";
 
 /* Clear Balances */
@@ -299,7 +258,6 @@
 "allMembers.totalSpent" = "Total Spent";
 
 /* Expense Validation */
-"expense.validation.minAmount" = "Amount must be greater than %@, and each person must share at least 0.01";
 "expense.optionalFields" = "Purpose, date, and category are optional. Default values will be used if not filled";
 
 /* Errors */
@@ -317,29 +275,14 @@
 "default.clearBalanceNote" = "Automatically generated settlement record based on transfer plan";
 
 /* Data Sync */
-"sync.title" = "Nearby Devices Sync";
-"sync.menuTitle" = "Nearby Devices Sync";
-"sync.importantWarning" = "⚠️ Important Warning";
 "sync.warningTitle" = "Sync Warning";
 "sync.warningMessage" = "\nSyncing will force-merge all expense records. The app cannot automatically remove duplicates.\n\nBefore syncing, make sure each expense is recorded on only one device.";
 "sync.warningConfirm" = "I Understand, Continue";
 "sync.warningConfirmNoRemind" = "I Understand, Don't Remind Again";
-"sync.warning1" = "Sync will hard merge all expense records";
-"sync.warning2" = "Please ensure each expense is recorded on only one device";
-"sync.warning3" = "Duplicate records will cause accounting errors";
-"sync.warning4" = "Cannot auto-deduplicate after sync";
-"sync.recommendation" = "Recommendation: Confirm with friends who recorded which expenses before syncing";
-"sync.status" = "Connection Status";
-"sync.discovering" = "Discovering nearby devices";
-"sync.notStarted" = "Not started";
-"sync.connectedDevices" = "%d devices connected";
 "sync.nearbyDevices" = "Nearby Devices";
 "sync.noDevicesFound" = "No devices found";
 "sync.connect" = "Connect";
-"sync.startDiscovery" = "Start Discovery";
-"sync.stopDiscovery" = "Stop Discovery";
 "sync.startSync" = "Start Sync";
-"sync.confirmStart" = "I Understand, Start Sync";
 "sync.resultTitle" = "Sync Result";
 "sync.result.addedLedgers" = "Added ledgers: %d";
 "sync.result.updatedLedgers" = "Updated ledgers: %d";
@@ -351,7 +294,6 @@
 "sync.deviceConnected" = "Connected";
 "sync.currentDevice" = "Current Device";
 "sync.shareLedger" = "Share Ledger";
-"sync.completed" = "Sync Completed";
 "sync.waitingResponse" = "Data sent to %d device(s)\nWaiting for response...";
 "sync.bidirectionalComplete" = "Bidirectional Sync Completed";
 "sync.receivedFrom" = "Received from %@:";
@@ -394,19 +336,16 @@
 "guide.sample.amount1" = "¥1,250";
 "guide.sample.amount2" = "¥580";
 
-
 "tab.personalLedger" = "Personal";
 "personal.homeTitle" = "Personal Ledger";
 "personal.todayTitle" = "Records";
 "personal.todayEmpty" = "No entries yet.";
 "personal.deleteConfirm" = "Are you sure you want to delete the selected records?";
-"personal.thisMonth" = "This Month";
 "personal.monthlyExpense" = "Monthly Expense";
 "personal.monthlyIncome" = "Monthly Income";
 "personal.archive.title" = "Monthly Archive";
 "personal.archive.loading" = "Loading months";
 "personal.archive.empty" = "No records yet";
-"personal.archive.viewRecords" = "View Records";
 "personal.detail.section" = "Record Details";
 "personal.detail.category" = "Category";
 "personal.detail.account" = "Account";
@@ -424,15 +363,9 @@
 "personal.field.fxRate" = "FX Rate";
 "personal.field.date" = "Date & Time";
 "personal.field.note" = "Note";
-"personal.field.attachment" = "Attachment";
-"personal.field.pickPhoto" = "Attach Photo";
 "personal.allRecords.title" = "All Records";
 "personal.filter.title" = "Filters";
 "personal.filter.from" = "From";
-"personal.filter.to" = "To";
-"personal.filter.keyword" = "Keyword";
-"personal.filter.min" = "Min Amount";
-"personal.filter.max" = "Max Amount";
 "personal.export.failed" = "Export failed.";
 "personal.accounts.summary" = "Summary";
 "personal.netWorth" = "Net Worth";
@@ -457,7 +390,6 @@
 "personal.transfer.feeFrom" = "From account";
 "personal.transfer.feeTo" = "To account";
 "personal.field.fee" = "Fee (%@)";
-"personal.field.creditLimit" = "Credit Limit";
 "personal.stats.title" = "Statistics";
 "ledger.stats.title" = "%@ Statistics";
 "personal.stats.period" = "Period";
@@ -469,27 +401,16 @@
 "personal.stats.incomeGrowth" = "Income Growth";
 "personal.stats.growth.up" = "increase of";
 "personal.stats.growth.down" = "decrease of";
-"personal.stats.chart.share" = "Share";
-"personal.stats.chart.income" = "Income";
-"personal.stats.chart.expense" = "Expense";
-"personal.stats.chart.date" = "Date";
-"personal.stats.chart.category" = "Category";
-"personal.stats.chart.amount" = "Amount";
 "personal.stats.focus.expense" = "Expense";
 "personal.stats.focus.income" = "Income";
 "personal.stats.empty" = "No data for this period yet.";
 "personal.stats.recordCount" = "%d records";
 "personal.settings.title" = "Personal Ledger";
 "personal.primaryCurrency" = "Display currency";
-"personal.fxSource" = "FX source";
-"personal.fxPrecision" = "FX precision: %@ digits";
-"personal.fxDefaultRate" = "Default FX rate";
-"personal.defaultFee" = "Default fee";
 "personal.fxPlaceholder" = "Exchange rate (default %@)";
 "personal.feePlaceholder" = "Fee (default %@)";
 "personal.feeInclude" = "Count fees in stats";
 "personal.accounts.manage" = "Manage accounts";
-"personal.usage.scenarios" = "Usage Scenarios";
 "personal.usage.philosophy" = "Design Philosophy";
 "personal.usage.flows.title" = "Recommended flow";
 "personal.usage.flow1" = "Two-person offline AA";
@@ -529,7 +450,6 @@
 "personal.usage.design3" = "Fully offline, local storage, with backup and restore.";
 "personal.usage.design4" = "Peer-to-peer sync keeps privacy; log each expense only once.";
 "personal.usage.design5" = "Free and clean experience; tips welcome via “Support Me”.";
-"personal.data.section" = "Personal Ledger Data";
 "personal.exportCSV" = "Export Personal CSV";
 "personal.export.until" = "Until";
 "personal.clearData" = "Erase Personal Ledger Data";
@@ -538,16 +458,12 @@
 "personal.clear.success" = "Personal data cleared";
 "personal.clear.successMessage" = "All personal ledger data has been removed.";
 "personal.clear.failed" = "Unable to clear data";
-"personal.fxSource.manual" = "Manual";
-"personal.fxSource.fixed" = "Fixed";
 "personal.field.name" = "Account name";
 "personal.field.balance" = "Initial balance";
 "personal.accountStatus" = "Status";
 "personal.status.active" = "Active";
 "personal.status.archived" = "Archived";
 "personal.includeInNet" = "In net worth";
-"personalFXSourceManual" = "Manual";
-"personalFXSourceFixed" = "Fixed";
 
 "personal.accountType.label" = "Account Type";
 "personal.templates.title" = "Templates";
@@ -573,12 +489,10 @@
 "personal.sort.created" = "Record time";
 "personal.transfer.title" = "Transfer";
 "personal.transfer.direction" = "%@ → %@";
-"personal.transfer.directionTitle" = "Direction";
 "personal.transfer.invert" = "Invert";
 "personal.transfer.feeHint" = "The fee is deducted from the selected charged account and valued in its currency. If unsure, leave it blank and record later.";
 "personal.transfer.fxInfo" = "1 %@ = %@ %@";
 "personal.conversionFeeNote" = "Conversion fee";
-"personal.export.hint" = "Includes personal ledger CSV.";
 "personal.clear.hint" = "Delete all personal ledger accounts and records (shared ledgers unaffected).";
 "personal.saveAndShare" = "Save & Add";
 "personal.saveAndShare.sheetTitle" = "Add to Shared Ledger";
@@ -594,7 +508,6 @@
 "personal.saveAndShare.missingCurrentUser" = "Your profile is missing from the shared ledger; refresh and try again.";
 "personal.saveAndShare.membersMissing" = "This shared ledger has no member information for splitting.";
 "personal.saveAndShare.invalidAmount" = "Enter a valid amount before saving to the shared ledger.";
-"personal.saveAndShare.openFullSplit" = "Configure more split options in Shared…";
 "personal.categories.manage" = "Category Management";
 "personal.categories.system" = "System Categories";
 "personal.categories.custom" = "Custom Categories";
@@ -605,17 +518,12 @@
 "personal.categories.type" = "Type";
 "personal.categories.color" = "Category Color";
 "personal.categories.icon" = "Icon";
-"personal.categories.symbolPlaceholder" = "Enter or pick an SF Symbol name";
-"personal.categories.symbolHint" = "Use any SF Symbol supported by Apple. Tap a suggestion to autofill.";
-"personal.categories.invalidSymbol" = "Enter a valid SF Symbol name.";
-"personal.categories.preview" = "Preview: %@";
 "personal.categories.mapping" = "Shared Ledger Mapping (optional)";
 "personal.categories.mappingHint" = "Custom categories are for personal ledgers only. Since shared ledgers require synchronization between users, they only use system categories. When you use 'Save and Share' in your personal ledger, the system will map your custom category to the selected system category. If you only use a personal ledger, mapping is not required.";
 "personal.categories.mapping.none" = "Not mapped to a system category";
 "personal.categories.mapping.value" = "Mapped to: %@";
 "personal.category.mapping.title" = "Set Category Mapping";
 "personal.category.mapping.required" = "Map this custom tag to a system category in Settings → Personal Ledger → Category Management before adding it to a shared ledger.";
-"personal.categories.hide" = "Hide from picker";
 "personal.categories.hideHint" = "Hide/Show in Personal Ledger";
 "personal.symbolGroup.common" = "Common";
 "personal.symbolGroup.life" = "Everyday";
@@ -623,45 +531,6 @@
 "personal.symbolGroup.finance" = "Finance";
 "personal.symbolGroup.fun" = "Fun";
 "personal.symbolGroup.work" = "Work";
-"personal.symbolName.tag" = "Tag";
-"personal.symbolName.bookmark" = "Bookmark";
-"personal.symbolName.bell" = "Reminder";
-"personal.symbolName.calendar" = "Calendar";
-"personal.symbolName.tray" = "Inbox";
-"personal.symbolName.heart" = "Health / Love";
-"personal.symbolName.leaf" = "Green / Plant";
-"personal.symbolName.cup" = "Coffee / Tea";
-"personal.symbolName.house" = "Home";
-"personal.symbolName.cart" = "Shopping";
-"personal.symbolName.water" = "Water / Utilities";
-"personal.symbolName.car" = "Car";
-"personal.symbolName.tram" = "Transit";
-"personal.symbolName.bike" = "Bike";
-"personal.symbolName.plane" = "Flight";
-"personal.symbolName.fuel" = "Fuel";
-"personal.symbolName.suitcase" = "Travel / Suitcase";
-"personal.symbolName.map" = "Map / Navigation";
-"personal.symbolName.cash" = "Cash";
-"personal.symbolName.card" = "Card / Payment";
-"personal.symbolName.dollar" = "Currency";
-"personal.symbolName.chart" = "Investment";
-"personal.symbolName.bitcoin" = "Crypto";
-"personal.symbolName.wallet" = "Wallet";
-"personal.symbolName.giftcard" = "Gift Card";
-"personal.symbolName.game" = "Games";
-"personal.symbolName.music" = "Music";
-"personal.symbolName.film" = "Movies";
-"personal.symbolName.ticket" = "Tickets";
-"personal.symbolName.sparkles" = "Bonus / Reward";
-"personal.symbolName.palette" = "Art / Creativity";
-"personal.symbolName.party" = "Party";
-"personal.symbolName.briefcase" = "Work";
-"personal.symbolName.laptop" = "Laptop";
-"personal.symbolName.doc" = "Documents";
-"personal.symbolName.persons" = "People";
-"personal.symbolName.paperclip" = "Office";
-"personal.symbolName.hammer" = "Tools / Renovation";
-"personal.symbolName.building" = "Building / Rent";
 
 /* Color Scheme */
 "settings.colorScheme" = "Color Scheme";
@@ -673,270 +542,9 @@
 "theme.morandi" = "Morandi";
 "theme.christmas" = "Christmas";
 
-/* Ledger Cards */
-"ledger.card.totalExpenses" = "Total Expenses";
-"ledger.card.memberExpenses" = "Member Expenses";
-"ledger.card.recentRecords" = "Recent Records";
-"ledger.card.allButton" = "All";
-"ledger.card.noRecords" = "No records yet";
-"ledger.card.memberTotalSpent" = "Total Spent";
-"ledger.card.viewTransferPlan" = "View Transfer Plan";
-"ledger.card.clearBalances" = "Clear Balances";
-
-/* Clear Balances */
-"clearBalances.confirmTitle" = "Confirm Clear";
-"clearBalances.confirmMessage" = "Transfer records will be generated based on the current transfer plan. All member balances will be zeroed. Confirm that offline transfers have been completed?";
-"clearBalances.confirmButton" = "Confirm Clear";
-
-/* All Members */
-"allMembers.title" = "All Member Expenses";
-"allMembers.totalSpent" = "Total Spent";
-
-/* Expense Validation */
-"expense.validation.minAmount" = "Amount must be greater than %@, and each person must share at least 0.01";
-"expense.optionalFields" = "Purpose, date, and category are optional. Default values will be used if not filled";
-
-/* Errors */
-"error.amount.positive" = "Amount must be greater than zero";
-"error.account.required" = "Account selection is required";
-
-/* Default Values */
-"default.unknown" = "Unknown";
-"default.unknownMember" = "Unknown Member";
-"default.untitledExpense" = "Untitled Expense";
-"default.preview" = "Preview";
-"default.newLedger" = "New Ledger";
-"default.clearBalanceTransfer" = "Settlement Transfer: %@ → %@";
-"default.clearBalanceNote" = "Automatically generated settlement record based on transfer plan";
-
-/* Data Sync */
-"sync.title" = "Nearby Devices Sync";
-"sync.menuTitle" = "Nearby Devices Sync";
-"sync.importantWarning" = "⚠️ Important Warning";
-"sync.warningTitle" = "Sync Warning";
-"sync.warningMessage" = "\nSyncing will force-merge all expense records. The app cannot automatically remove duplicates.\n\nBefore syncing, make sure each expense is recorded on only one device.";
-"sync.warningConfirm" = "I Understand, Continue";
-"sync.warningConfirmNoRemind" = "I Understand, Don't Remind Again";
-"sync.warning1" = "Sync will hard merge all expense records";
-"sync.warning2" = "Please ensure each expense is recorded on only one device";
-"sync.warning3" = "Duplicate records will cause accounting errors";
-"sync.warning4" = "Cannot auto-deduplicate after sync";
-"sync.recommendation" = "Recommendation: Confirm with friends who recorded which expenses before syncing";
-"sync.status" = "Connection Status";
-"sync.discovering" = "Discovering nearby devices";
-"sync.notStarted" = "Not started";
-"sync.connectedDevices" = "%d devices connected";
-"sync.nearbyDevices" = "Nearby Devices";
-"sync.noDevicesFound" = "No devices found";
-"sync.connect" = "Connect";
-"sync.startDiscovery" = "Start Discovery";
-"sync.stopDiscovery" = "Stop Discovery";
-"sync.startSync" = "Start Sync";
-"sync.confirmStart" = "I Understand, Start Sync";
-"sync.resultTitle" = "Sync Result";
-"sync.result.addedLedgers" = "Added ledgers: %d";
-"sync.result.updatedLedgers" = "Updated ledgers: %d";
-"sync.result.addedExpenses" = "Added expenses: %d";
-"sync.result.addedFriends" = "Added friends: %d";
-"sync.result.errors" = "Errors: %d";
-"sync.result.noUpdates" = "No updates";
-"sync.deviceAvailable" = "Available";
-"sync.deviceConnected" = "Connected";
-"sync.currentDevice" = "Current Device";
-"sync.shareLedger" = "Share Ledger";
-"sync.completed" = "Sync Completed";
-"sync.waitingResponse" = "Data sent to %d device(s)\nWaiting for response...";
-"sync.bidirectionalComplete" = "Bidirectional Sync Completed";
-"sync.receivedFrom" = "Received from %@:";
-"sync.sentBack" = "Auto sent back local data";
-"sync.sendBackError" = "⚠️ Send back failed: %@";
-"sync.errorPreparing" = "Failed to prepare sync data";
-"sync.errorEncoding" = "Failed to encode data";
-"sync.errorInvalidData" = "Received invalid data format";
-
 /* Welcome Guide */
-"guide.welcome.title" = "Welcome to KuaiJi";
-"guide.welcome.desc" = "Simple & elegant shared ledger\nAA billing, auto settlement & device sync";
-"guide.friends.title" = "Step 1: Add Friends";
-"guide.friends.desc" = "Go to Friends tab, tap ➕ to add friends\n\nRecommend using QR code scanning\nRequired for ledger sync feature";
-"guide.ledger.title" = "Step 2: Create Ledger";
-"guide.ledger.desc" = "Think of each ledger as expense records for a period\nLike 'A Trip' or 'Weekend Dinner'\n\nEach ledger tracks independently";
-"guide.sync.title" = "Step 3: Sync Ledger";
-"guide.sync.desc" = "Tap 📡 icon on Ledger page\nConnect to nearby friends' devices\n\nAuto sync all related ledgers\nAuto add new friends from ledgers";
-"guide.privacy.title" = "Absolute Privacy";
-"guide.privacy.desc" = "✓ Data stored only on your device\n✓ No registration, no cloud server\n✓ Peer-to-peer sync via Bluetooth/WiFi\n\nYour data, your control";
-"guide.skip" = "Skip";
-"guide.next" = "Next";
-"guide.previous" = "Previous";
-"guide.start" = "Get Started";
-"guide.scanQRCode" = "Scan QR Code";
-"guide.becomeFriends" = "Become Friends";
-"guide.friends.syncTip" = "Or become friends via nearby sync";
-"guide.personalIntro.title" = "Personal Ledger";
-"guide.personalIntro.desc" = "Track your own accounts and records, multi-currency, internal transfers, and analytics.";
-"guide.independence.title" = "Independent from Shared Ledgers";
-"guide.independence.desc" = "Personal and shared ledgers are fully separate. Toggle visibility in Settings.";
-"guide.exampleTrip" = "A Trip";
-"guide.exampleDinner" = "Dinner AA";
-"guide.yourDevice" = "Your Device";
-"guide.friendDevice" = "Friend's Device";
-"guide.localStorage" = "Local Storage";
-"guide.noServer" = "No Server";
-"guide.fullyPrivate" = "Fully Private";
 
-"guide.sample.amount1" = "¥1,250";
-"guide.sample.amount2" = "¥580";
-
-
-"tab.personalLedger" = "Personal";
-"personal.homeTitle" = "Personal Ledger";
-"personal.todayTitle" = "Records";
-"personal.todayEmpty" = "No entries yet.";
-"personal.deleteConfirm" = "Are you sure you want to delete the selected records?";
-"personal.thisMonth" = "This Month";
-"personal.monthlyExpense" = "Monthly Expense";
-"personal.monthlyIncome" = "Monthly Income";
-"personal.archive.title" = "Monthly Archive";
-"personal.archive.loading" = "Loading months";
-"personal.archive.empty" = "No records yet";
-"personal.archive.viewRecords" = "View Records";
-"personal.detail.section" = "Record Details";
-"personal.detail.category" = "Category";
-"personal.detail.account" = "Account";
-"personal.detail.type" = "Type";
-"personal.detail.amount" = "Amount";
-"personal.detail.date" = "Date";
-"personal.detail.note" = "Note";
-"personal.type.income" = "Income";
-"personal.type.expense" = "Expense";
-"personal.type.fee" = "Fee";
-"personal.field.type" = "Type";
-"personal.field.account" = "Account";
-"personal.field.category" = "Category";
-"personal.field.amount" = "Amount";
-"personal.field.fxRate" = "FX Rate";
-"personal.field.date" = "Date & Time";
-"personal.field.note" = "Note";
-"personal.field.attachment" = "Attachment";
-"personal.field.pickPhoto" = "Attach Photo";
-"personal.allRecords.title" = "All Records";
-"personal.filter.title" = "Filters";
-"personal.filter.from" = "From";
-"personal.filter.to" = "To";
-"personal.filter.keyword" = "Keyword";
-"personal.filter.min" = "Min Amount";
-"personal.filter.max" = "Max Amount";
-"personal.export.failed" = "Export failed.";
-"personal.accounts.summary" = "Summary";
-"personal.netWorth" = "Net Worth";
-"personal.netWorth.empty" = "No balances to include.";
-"personal.showArchived" = "Show archived accounts";
-"personal.accounts.list" = "Accounts";
-"personal.accounts.title" = "Accounts";
-"personal.accountType.bank" = "Savings Card";
-"personal.accountType.mobile" = "Mobile Payment";
-"personal.accountType.cash" = "Cash";
-"personal.accountType.credit" = "Credit Card";
-"personal.accountType.prepaid" = "Prepaid Card (Gift Card)";
-"personal.accountType.other" = "Other";
-"personal.archive" = "Archive";
-"personal.activate" = "Activate";
-"personal.transfer.accounts" = "Transfer";
-"personal.transfer.from" = "From";
-"personal.transfer.to" = "To";
-"personal.transfer.amount" = "Amount";
-"personal.transfer.fee" = "Fee";
-"personal.transfer.feeSide" = "Fee charged on";
-"personal.transfer.feeFrom" = "From account";
-"personal.transfer.feeTo" = "To account";
-"personal.field.fee" = "Fee (%@)";
 "personal.field.creditLimit" = "Credit limit";
-"personal.stats.title" = "Statistics";
-"personal.stats.period" = "Period";
-"personal.stats.includeFee" = "Include fees";
-"personal.stats.month" = "Month";
-"personal.stats.quarter" = "Quarter";
-"personal.stats.year" = "Year";
-"personal.stats.expenseGrowth" = "Expense Growth";
-"personal.stats.incomeGrowth" = "Income Growth";
-"personal.stats.growth.up" = "increase of";
-"personal.stats.growth.down" = "decrease of";
-"personal.stats.chart.share" = "Share";
-"personal.stats.chart.income" = "Income";
-"personal.stats.chart.expense" = "Expense";
-"personal.stats.chart.date" = "Date";
-"personal.stats.chart.category" = "Category";
-"personal.stats.chart.amount" = "Amount";
-"personal.stats.focus.expense" = "Expense";
-"personal.stats.focus.income" = "Income";
-"personal.stats.empty" = "No data for this period yet.";
-"personal.stats.recordCount" = "%d records";
-"personal.settings.title" = "Personal Ledger";
-"personal.primaryCurrency" = "Display currency";
-"personal.fxSource" = "FX source";
-"personal.fxPrecision" = "FX precision: %@ digits";
-"personal.fxDefaultRate" = "Default FX rate";
-"personal.defaultFee" = "Default fee";
-"personal.fxPlaceholder" = "Exchange rate (default %@)";
-"personal.feePlaceholder" = "Fee (default %@)";
-"personal.feeInclude" = "Count fees in stats";
-"personal.accounts.manage" = "Manage accounts";
-"personal.data.section" = "Personal Ledger Data";
-"personal.exportCSV" = "Export Personal CSV";
-"personal.export.until" = "Until";
-"personal.clearData" = "Erase Personal Ledger Data";
-"personal.clear.confirmTitle" = "Erase Personal Ledger Data";
-"personal.clear.confirmMessage" = "This will delete all personal ledger accounts and records. Continue?";
-"personal.clear.success" = "Personal data cleared";
-"personal.clear.successMessage" = "All personal ledger data has been removed.";
-"personal.clear.failed" = "Unable to clear data";
-"personal.fxSource.manual" = "Manual";
-"personal.fxSource.fixed" = "Fixed";
-"personal.field.name" = "Account name";
-"personal.field.balance" = "Initial balance";
-"personal.accountStatus" = "Status";
-"personal.status.active" = "Active";
-"personal.status.archived" = "Archived";
-"personal.includeInNet" = "In net worth";
-"personalFXSourceManual" = "Manual";
-"personalFXSourceFixed" = "Fixed";
-
-"personal.accountType.label" = "Account Type";
-
-"personal.field.currency" = "Currency";
-"personal.category.salary" = "Salary";
-"personal.category.bonus" = "Bonus";
-"personal.category.investment" = "Investment";
-"personal.category.sideHustle" = "Side Hustle";
-"personal.category.giftIncome" = "Gift";
-"personal.category.refund" = "Refund";
-"personal.category.otherIncome" = "Other Income";
-"personal.sort.occurred" = "Event time";
-"personal.sort.created" = "Record time";
-"personal.transfer.title" = "Transfer";
-"personal.transfer.direction" = "%@ → %@";
-"personal.transfer.directionTitle" = "Direction";
-"personal.transfer.invert" = "Invert";
-"personal.transfer.feeHint" = "The fee is deducted from the selected charged account and valued in its currency. If unsure, leave it blank and record later.";
-"personal.transfer.fxInfo" = "1 %@ = %@ %@";
-"personal.conversionFeeNote" = "Conversion fee";
-"personal.export.hint" = "Includes personal ledger CSV.";
-"personal.clear.hint" = "Delete all personal ledger accounts and records (shared ledgers unaffected).";
-"personal.saveAndShare" = "Save & Add";
-"personal.saveAndShare.sheetTitle" = "Add to Shared Ledger";
-"personal.saveAndShare.ledgerSection" = "Shared Ledger";
-"personal.saveAndShare.splitMode" = "Split Method";
-"personal.saveAndShare.summary" = "Entry Review";
-"personal.saveAndShare.noLedgers" = "No shared ledgers available.";
-"personal.saveAndShare.mode.equal" = "Split evenly across members";
-"personal.saveAndShare.mode.treat" = "Payer treats (record only)";
-"personal.saveAndShare.currencyMismatch" = "Ledger currency %@ differs from the personal record %@.";
-"personal.saveAndShare.unavailable" = "Shared ledger data is currently unavailable.";
-"personal.saveAndShare.ledgerMissing" = "Unable to locate the selected shared ledger.";
-"personal.saveAndShare.missingCurrentUser" = "Your profile is missing from the shared ledger; refresh and try again.";
-"personal.saveAndShare.membersMissing" = "This shared ledger has no member information for splitting.";
-"personal.saveAndShare.invalidAmount" = "Enter a valid amount before saving to the shared ledger.";
-"personal.saveAndShare.openFullSplit" = "Configure more split options in Shared…";
 
 "personal.category.fees" = "Fees";
 
@@ -961,3 +569,60 @@ Used to compare income/expense changes between the current and previous periods.
 "personal.category.delete.hasTransactions" = "This category contains transactions. How would you like to handle them?";
 "personal.category.delete.moveToOther" = "Move to System Category: Other";
 "personal.category.delete.selectNew" = "Select Another Category";
+
+/* Nearby sync connection */
+"sync.deviceConnecting" = "Connecting…";
+"sync.cellularHint" = "If both devices are on cellular data, keep Wi-Fi and Bluetooth turned on (no need to join a Wi-Fi network) and keep the devices close. Tapping Connect on one device is enough; the first connection may take 10–20 seconds.";
+"sync.discoveryFailed" = "Can't search for nearby devices. Allow this app in Settings › Privacy & Security › Local Network, then reopen this page.";
+"sync.waitingConfirmation" = "Data sent back. Waiting for the other device to confirm…";
+"sync.noReply" = "⚠️ No data came back from %@ (disconnected or timed out). Your data was sent; reconnect and sync again if needed.";
+"sync.replyUnconfirmed" = "⚠️ Couldn't confirm that the other device received the data sent back. If it shows no sync result, sync again.";
+
+/* Shared expense validation */
+"expense.validation.noParticipants" = "Please select at least one participant.";
+"expense.validation.amountTooSmall" = "Amount too small! At least %1$@ is needed so that each of the %2$ld participants pays at least 0.01.";
+
+/* Personal ledger errors (keys are the English source text) */
+"Account not found" = "Account not found";
+"Transaction not found" = "Transaction not found";
+"Transfer not found" = "Transfer not found";
+"Template not found" = "Template not found";
+"Category is required" = "Category is required";
+"Balance must be zero before deletion" = "Balance must be zero before deletion";
+"Account name already exists" = "Account name already exists";
+"Account name is required" = "Account name is required";
+"Source and target accounts must differ" = "Source and target accounts must differ";
+"Exchange rate must be greater than zero" = "Exchange rate must be greater than zero";
+"Fee side is required when fee exists" = "Fee side is required when fee exists";
+"Fee currency does not match account" = "Fee currency does not match account";
+
+"personal.sort.title" = "Sort";
+
+/* Account deletion, debt and exchange rate */
+"personal.account.deleteArchiveInstead" = "Archive Instead";
+"personal.account.deleteHasRecords" = "This account has %d records and transfers. Archiving hides the account but keeps its history and statistics. Deleting also permanently removes those records.";
+"personal.account.deleteConfirm" = "Delete this account?";
+"personal.account.currentBalance" = "Current Balance";
+"personal.account.debtHint" = "Enter money you owe as a negative balance. Tap ± to switch the sign.";
+"personal.account.toggleSign" = "Toggle sign";
+"error.fxRate.required" = "Enter the exchange rate: how much is 1 %@ in %@?";
+
+/* Empty states, friend deletion, storage and camera */
+"ledgers.empty" = "No Shared Ledgers";
+"ledgers.emptyDesc" = "Add a friend first, then tap + to create a ledger.";
+"friends.empty" = "No Friends Yet";
+"friends.emptyDesc" = "Tap + to add one by hand or scan a friend’s QR code.";
+"friends.deleteConfirm.title" = "Delete “%@”?";
+"friends.deleteBlocked.title" = "Can’t Delete This Friend";
+"friends.deleteBlocked.message" = "%@ is still in these ledgers: %@. Delete those ledgers first so their history stays correct.";
+"createLedger.noFriends" = "No friends yet. Add one under Friends first; a ledger needs at least one other person.";
+"storage.warning.title" = "Couldn’t Open Your Data";
+"storage.warning.message" = "Your existing data has not been deleted, but anything you enter now will not be saved. Quit and reopen the app. If this continues, restart your device or update the app.";
+"support.loadFailed" = "Prices can’t be loaded right now. Please try again later.";
+"support.retry" = "Try Again";
+"qrcode.cameraDenied" = "Allow camera access in Settings to scan QR codes.";
+"common.openSettings" = "Open Settings";
+"csv.field.title" = "Title";
+"csv.field.payer" = "Paid By";
+"csv.field.participants" = "Participants";
+"sync.errorCreateLedger" = "Couldn’t create ledger: %@";

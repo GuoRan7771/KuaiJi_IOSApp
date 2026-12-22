@@ -6,16 +6,27 @@
 import SwiftUI
 
 struct PersonalAccountsView: View {
+    @Environment(\.isFoldable) private var isFoldable
     @ObservedObject var root: PersonalLedgerRootViewModel
     @StateObject private var viewModel: PersonalAccountsViewModel
-    @State private var showingAccountForm = false
-    @State private var editingAccount: UUID?
+    @State private var accountForm: AccountFormTarget?
     @State private var showingTransferForm = false
     @State private var pendingDeleteId: UUID?
 
-    init(root: PersonalLedgerRootViewModel, viewModel: PersonalAccountsViewModel) {
+    private enum AccountFormTarget: Identifiable {
+        case new
+        case edit(UUID)
+
+        var id: String { accountId?.uuidString ?? "new" }
+        var accountId: UUID? {
+            if case .edit(let id) = self { return id }
+            return nil
+        }
+    }
+
+    init(root: PersonalLedgerRootViewModel, viewModel: @autoclosure @escaping () -> PersonalAccountsViewModel) {
         self.root = root
-        _viewModel = StateObject(wrappedValue: viewModel)
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {
@@ -45,7 +56,7 @@ struct PersonalAccountsView: View {
             Section(header: Text(L.personalAccountsList.localized)) {
                 ForEach(viewModel.accounts) { account in
                     AccountRow(account: account,
-                               onEdit: { editingAccount = account.id; showingAccountForm = true },
+                               onEdit: { accountForm = .edit(account.id) },
                                onArchive: { Task { await viewModel.archiveAccount(account.id) } },
                                onActivate: { Task { await viewModel.activateAccount(account.id) } },
                                onDelete: { pendingDeleteId = account.id })
@@ -63,21 +74,33 @@ struct PersonalAccountsView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button(action: { showingTransferForm = true }) {
-                    Image(systemName: "arrow.left.arrow.right")
+                    Label(L.personalTransferTitle.localized, systemImage: "arrow.left.arrow.right")
                 }
             }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                ControlGroup {
-                    Button(action: { editingAccount = nil; showingAccountForm = true }) {
-                        Image(systemName: "plus")
+            if isFoldable {
+                // 分开放才能进侧边竖栏（`ControlGroup` 只会横着留在顶上）
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button(action: { accountForm = .new }) {
+                        Label(L.add.localized, systemImage: "plus")
                     }
-                    EditButton()
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    FoldableEditButton()
+                }
+            } else {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    ControlGroup {
+                        Button(action: { accountForm = .new }) {
+                            Image(systemName: "plus")
+                        }
+                        EditButton()
+                    }
                 }
             }
         }
-        .sheet(isPresented: $showingAccountForm) {
-            PersonalAccountFormHost(root: root, accountId: editingAccount) {
-                showingAccountForm = false
+        .sheet(item: $accountForm) { target in
+            PersonalAccountFormHost(root: root, accountId: target.accountId) {
+                accountForm = nil
                 Task { await viewModel.refresh() }
             }
         }
@@ -89,10 +112,19 @@ struct PersonalAccountsView: View {
         }
         .task { await viewModel.refresh() }
         .refreshable { await viewModel.refresh() }
-        .alert(viewModel.lastError ?? "", isPresented: Binding(get: { viewModel.lastError != nil }, set: { _ in viewModel.lastError = nil })) {
-            Button(L.ok.localized, action: {})
+        // 两栏时在左边记了一笔，右边的余额跟着更新
+        .onReceive(root.store.$activeAccounts.dropFirst().receive(on: RunLoop.main)) { _ in
+            Task { await viewModel.refresh() }
         }
+        .errorAlert($viewModel.lastError)
         .alert(L.delete.localized, isPresented: Binding(get: { pendingDeleteId != nil }, set: { v in if !v { pendingDeleteId = nil } })) {
+            // 有历史记录的账户先建议归档：余额不再计入，但历史和统计都还在
+            if pendingDeleteCount > 0, let id = pendingDeleteId, root.store.account(with: id)?.status == .active {
+                Button(L.personalAccountDeleteArchiveInstead.localized) {
+                    Task { await viewModel.archiveAccount(id) }
+                    pendingDeleteId = nil
+                }
+            }
             Button(L.cancel.localized, role: .cancel) { pendingDeleteId = nil }
             Button(L.delete.localized, role: .destructive) {
                 if let id = pendingDeleteId {
@@ -101,8 +133,16 @@ struct PersonalAccountsView: View {
                 }
             }
         } message: {
-            Text(L.personalDeleteConfirm.localized)
+            if pendingDeleteCount > 0 {
+                Text(L.personalAccountDeleteHasRecords.localized(pendingDeleteCount))
+            } else {
+                Text(L.personalAccountDeleteConfirm.localized)
+            }
         }
+    }
+
+    private var pendingDeleteCount: Int {
+        pendingDeleteId.map(viewModel.entryCount) ?? 0
     }
 }
 
@@ -135,6 +175,8 @@ private struct AccountRow: View {
             }
         }
         .padding(.vertical, 6)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onEdit)
         .swipeActions {
             Button(L.edit.localized, action: onEdit).tint(Color.appTextPrimary)
             if account.status == .active {
@@ -189,10 +231,10 @@ struct PersonalAccountFormView: View {
         if viewModel.draft.initialBalance == 0 {
             _balanceText = State(initialValue: "")
         } else {
-            _balanceText = State(initialValue: NSDecimalNumber(decimal: viewModel.draft.initialBalance).stringValue)
+            _balanceText = State(initialValue: NumberParsing.editableString(from: viewModel.draft.initialBalance))
         }
         if let limit = viewModel.draft.creditLimit {
-            _creditLimitText = State(initialValue: NSDecimalNumber(decimal: limit).stringValue)
+            _creditLimitText = State(initialValue: NumberParsing.editableString(from: limit))
         } else {
             _creditLimitText = State(initialValue: "")
         }
@@ -213,11 +255,17 @@ struct PersonalAccountFormView: View {
                     }
                 }
             }
-            Section(header: Text(L.personalFieldBalance.localized)) {
+            Section {
+                HStack {
                 TextField(L.personalFieldBalance.localized, text: $balanceText)
                     .keyboardType(.decimalPad)
                     .focused($balanceFieldFocused)
                     .onChange(of: balanceText) { oldValue, newValue in
+                        // 刚点了负号、还没输数字
+                        if newValue == "-" {
+                            viewModel.draft.initialBalance = 0
+                            return
+                        }
                         let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
                         if validated != newValue { balanceText = validated }
                         let trimmed = validated.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -227,6 +275,15 @@ struct PersonalAccountFormView: View {
                             viewModel.draft.initialBalance = decimal
                         }
                     }
+                // 数字键盘没有负号，欠款靠这个按钮切换
+                Button {
+                    balanceText = balanceText.hasPrefix("-") ? String(balanceText.dropFirst()) : "-" + balanceText
+                } label: {
+                    Image(systemName: "plus.forwardslash.minus")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(Text(L.personalAccountToggleSign.localized))
+                }
                 Toggle(L.personalIncludeInNet.localized, isOn: $viewModel.draft.includeInNetWorth)
                     .tint(Color.appToggleOn)
                 if viewModel.draft.type == .creditCard {
@@ -250,32 +307,20 @@ struct PersonalAccountFormView: View {
                     }
                 }
                 TextField(L.personalFieldNote.localized, text: Binding($viewModel.draft.note, replacingNilWith: ""), axis: .vertical)
+            } header: {
+                Text(viewModel.draft.id == nil ? L.personalFieldBalance.localized : L.personalAccountCurrentBalance.localized)
+            } footer: {
+                if viewModel.draft.type == .creditCard {
+                    Text(L.personalAccountDebtHint.localized)
+                }
             }
         }
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
         .tint(Color.appTextPrimary)
         .dismissKeyboardOnTap()
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L.cancel.localized, action: onDone)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                if viewModel.isSaving {
-                    ProgressView()
-                } else {
-                    Button(L.save.localized) {
-                        Task {
-                            let success = await viewModel.submit()
-                            if success { onDone() }
-                        }
-                    }
-                }
-            }
-        }
-        .alert(viewModel.errorMessage ?? "", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { _ in viewModel.errorMessage = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .saveToolbar(isSaving: viewModel.isSaving, submit: viewModel.submit, onDone: onDone)
+        .errorAlert($viewModel.errorMessage)
         .onAppear {
             if viewModel.draft.id == nil {
                 DispatchQueue.main.async {

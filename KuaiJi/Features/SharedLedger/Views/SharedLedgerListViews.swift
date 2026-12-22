@@ -12,7 +12,8 @@ struct FriendListHost: View {
     @State private var showingMyQRCode = false
     @State private var showingScanner = false
     @State private var showingDuplicateAlert = false
-    @State private var duplicateMessage = ""
+    /// 扫码页还开着时弹不出提示，先记下来，等它收起后再弹。
+    @State private var duplicateMessage: String?
 
     var body: some View {
         FriendListView(viewModel: viewModel)
@@ -44,7 +45,7 @@ struct FriendListHost: View {
                 }
             }
             .sheet(isPresented: $showingAddFriend) {
-                AddFriendSheet(viewModel: viewModel)
+                AddFriendSheet(viewModel: viewModel, defaultCurrency: rootViewModel.currentUser.currency)
             }
             .sheet(isPresented: $showingMyQRCode) {
                 if let currentUser = rootViewModel.dataManager?.currentUser {
@@ -56,29 +57,23 @@ struct FriendListHost: View {
                     ))
                 }
             }
-            .sheet(isPresented: $showingScanner) {
+            .sheet(isPresented: $showingScanner, onDismiss: { showingDuplicateAlert = duplicateMessage != nil }) {
                 QRCodeScannerView { userData in
                     // 将扫描到的朋友信息添加到朋友列表
                     // 如果朋友已存在，会自动更新其最新信息
-                    if let currencyCode = CurrencyCode(rawValue: userData.currency) {
-                        let success = viewModel.addFriendFromQRCode(
-                            userId: userData.userId,
-                            named: userData.name,
-                            emoji: userData.emoji,
-                            currency: currencyCode
-                        )
-                        
-                        if !success {
-                            duplicateMessage = L.qrcodeCannotAddSelf.localized
-                            showingDuplicateAlert = true
-                        }
-                    }
+                    let success = viewModel.addFriendFromQRCode(
+                        userId: userData.userId,
+                        named: userData.name,
+                        emoji: userData.emoji,
+                        currency: CurrencyCode(rawValue: userData.currency) ?? rootViewModel.currentUser.currency
+                    )
+                    if !success { duplicateMessage = L.qrcodeCannotAddSelf.localized }
                 }
             }
             .alert(L.qrcodeAlertTitle.localized, isPresented: $showingDuplicateAlert) {
-                Button(L.ok.localized, role: .cancel) { }
+                Button(L.ok.localized, role: .cancel) { duplicateMessage = nil }
             } message: {
-                Text(duplicateMessage)
+                Text(duplicateMessage ?? "")
             }
             .background(Color.appBackground)
     }
@@ -86,63 +81,27 @@ struct FriendListHost: View {
 
 struct LedgerListView<Model: LedgerListViewModelProtocol>: View {
     @ObservedObject var viewModel: Model
+    /// 两栏时（iPhone Duo）选中的账本，在右栏打开；nil 表示照常推进导航栈。
+    var selection: Binding<UUID?>?
     @State private var pendingDeletion: LedgerSummaryViewData?
     @AppStorage("isArchivedLedgersExpanded") private var isArchivedLedgersExpanded = false
 
     var body: some View {
-        List {
+        container {
+            if !viewModel.ledgers.isEmpty {
             Section(L.ledgersRecentUpdates.localized) {
-                ForEach(viewModel.ledgers) { ledger in
-                    NavigationLink(value: ledger) {
-                        LedgerSummaryRow(ledger: ledger)
-                    }
-                    .accessibilityLabel("\(ledger.name), \(L.ledgersMemberCount.localized(ledger.memberCount)), \(L.ledgersOutstanding.localized(ledger.outstandingDisplay))")
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button {
-                            viewModel.archiveLedger(id: ledger.id)
-                        } label: {
-                            Label(L.ledgersArchiveAction.localized, systemImage: "archivebox")
-                        }
-                        .tint(.orange)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            pendingDeletion = ledger
-                        } label: {
-                            Label(L.delete.localized, systemImage: "trash")
-                        }
-                    }
-                }
+                ForEach(viewModel.ledgers) { ledgerRow($0, isArchived: false) }
                 .onDelete { indexSet in
                     if let first = indexSet.first, viewModel.ledgers.indices.contains(first) {
                         pendingDeletion = viewModel.ledgers[first]
                     }
                 }
             }
+            }
             if !viewModel.archivedLedgers.isEmpty {
                 Section {
                     if isArchivedLedgersExpanded {
-                        ForEach(viewModel.archivedLedgers) { ledger in
-                            NavigationLink(value: ledger) {
-                                LedgerSummaryRow(ledger: ledger, isArchived: true)
-                            }
-                            .accessibilityLabel("\(ledger.name), \(L.ledgersMemberCount.localized(ledger.memberCount)), \(L.ledgersOutstanding.localized(ledger.outstandingDisplay)), \(L.ledgersArchived.localized)")
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                Button {
-                                    viewModel.unarchiveLedger(id: ledger.id)
-                                } label: {
-                                    Label(L.ledgersUnarchiveAction.localized, systemImage: "arrow.uturn.left")
-                                }
-                                .tint(.green)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                Button(role: .destructive) {
-                                    pendingDeletion = ledger
-                                } label: {
-                                    Label(L.delete.localized, systemImage: "trash")
-                                }
-                            }
-                        }
+                        ForEach(viewModel.archivedLedgers) { ledgerRow($0, isArchived: true) }
                         .onDelete { indexSet in
                             if let first = indexSet.first, viewModel.archivedLedgers.indices.contains(first) {
                                 pendingDeletion = viewModel.archivedLedgers[first]
@@ -167,6 +126,12 @@ struct LedgerListView<Model: LedgerListViewModelProtocol>: View {
                 }
             }
         }
+        .overlay {
+            if viewModel.ledgers.isEmpty && viewModel.archivedLedgers.isEmpty {
+                ContentUnavailableView(L.ledgersEmpty.localized, systemImage: "person.2",
+                                       description: Text(L.ledgersEmptyDesc.localized))
+            }
+        }
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
         .alert(L.ledgersDeleteConfirmTitle.localized, isPresented: Binding(get: { pendingDeletion != nil }, set: { newValue in
@@ -185,11 +150,69 @@ struct LedgerListView<Model: LedgerListViewModelProtocol>: View {
             Text(L.ledgersDeleteConfirmMessage.localized)
         }
     }
+
+    private func ledgerRow(_ ledger: LedgerSummaryViewData, isArchived: Bool) -> some View {
+        ledgerLink(ledger) {
+            LedgerSummaryRow(ledger: ledger, isArchived: isArchived)
+        }
+        .accessibilityLabel("\(ledger.name), \(L.ledgersMemberCount.localized(ledger.memberCount)), \(L.ledgersOutstanding.localized(ledger.outstandingDisplay))\(isArchived ? ", " + L.ledgersArchived.localized : "")")
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                if isArchived {
+                    viewModel.unarchiveLedger(id: ledger.id)
+                } else {
+                    viewModel.archiveLedger(id: ledger.id)
+                }
+            } label: {
+                Label(isArchived ? L.ledgersUnarchiveAction.localized : L.ledgersArchiveAction.localized,
+                      systemImage: isArchived ? "arrow.uturn.left" : "archivebox")
+            }
+            .tint(isArchived ? .green : .orange)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                pendingDeletion = ledger
+            } label: {
+                Label(L.delete.localized, systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func container<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        if let selection {
+            List(selection: selection, content: content)
+        } else {
+            List(content: content)
+        }
+    }
+
+    @ViewBuilder
+    private func ledgerLink<RowLabel: View>(_ ledger: LedgerSummaryViewData, @ViewBuilder label: () -> RowLabel) -> some View {
+        if selection != nil {
+            NavigationLink(value: ledger.id, label: label)
+                .foldableSidebarRow(isSelected: selection?.wrappedValue == ledger.id)
+        } else {
+            NavigationLink(value: ledger, label: label)
+        }
+    }
 }
 
 struct FriendListView<Model: FriendListViewModelProtocol>: View {
     @ObservedObject var viewModel: Model
     @State private var editingFriend: MemberSummaryViewData?
+    @State private var pendingDeletion: MemberSummaryViewData?
+    /// 还在账本里、不能删除的朋友，以及那些账本。
+    @State private var blockedDeletion: (name: String, ledgers: String)?
+
+    private func requestDeletion(of friend: MemberSummaryViewData) {
+        let ledgers = viewModel.ledgerNames(withFriend: friend.id)
+        if ledgers.isEmpty {
+            pendingDeletion = friend
+        } else {
+            blockedDeletion = (friend.name, ledgers.joined(separator: ", "))
+        }
+    }
 
     var body: some View {
         List {
@@ -211,14 +234,16 @@ struct FriendListView<Model: FriendListViewModelProtocol>: View {
                     Spacer()
                 }
                 .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .onTapGesture { editingFriend = friend }
+                .accessibilityAddTraits(.isButton)
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button(role: .destructive) {
-                        if let index = viewModel.friends.firstIndex(where: { $0.id == friend.id }) {
-                            viewModel.deleteFriend(at: IndexSet(integer: index))
-                        }
+                    Button {
+                        requestDeletion(of: friend)
                     } label: {
                         Label(L.delete.localized, systemImage: "trash")
                     }
+                    .tint(.red)
                     
                     Button {
                         editingFriend = friend
@@ -228,6 +253,25 @@ struct FriendListView<Model: FriendListViewModelProtocol>: View {
                     .tint(.blue)
                 }
             }
+        }
+        .overlay {
+            if viewModel.friends.isEmpty {
+                ContentUnavailableView(L.friendsEmpty.localized, systemImage: "person.badge.plus",
+                                       description: Text(L.friendsEmptyDesc.localized))
+            }
+        }
+        .alert(L.friendsDeleteConfirmTitle.localized(pendingDeletion?.name ?? ""),
+               isPresented: Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })) {
+            Button(L.cancel.localized, role: .cancel) { }
+            Button(L.delete.localized, role: .destructive) {
+                if let friend = pendingDeletion { viewModel.deleteFriend(id: friend.id) }
+            }
+        }
+        .alert(L.friendsDeleteBlockedTitle.localized,
+               isPresented: Binding(get: { blockedDeletion != nil }, set: { if !$0 { blockedDeletion = nil } })) {
+            Button(L.ok.localized, role: .cancel) { }
+        } message: {
+            Text(L.friendsDeleteBlockedMessage.localized(blockedDeletion?.name ?? "", blockedDeletion?.ledgers ?? ""))
         }
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)

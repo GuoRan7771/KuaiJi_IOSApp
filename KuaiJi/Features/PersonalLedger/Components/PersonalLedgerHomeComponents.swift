@@ -39,11 +39,12 @@ struct PersonalOverviewCard: View {
     var onNext: () -> Void
 
     @State private var dragOffset: CGFloat = 0
+    @Environment(\.isFoldable) private var isFoldable
     private let dragThreshold: CGFloat = 60
 
     private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "LLLL yyyy"
+        formatter.setLocalizedDateFormatFromTemplate("yMMMM")
         return formatter
     }()
 
@@ -79,7 +80,7 @@ struct PersonalOverviewCard: View {
                                            tint: .red)
                             }
 
-                            Spacer(minLength: 50)
+                            Spacer(minLength: isFoldable ? 0 : 16)
 
                             VStack(alignment: .trailing, spacing: 4) {
                                 Text(L.personalMonthlyIncome.localized)
@@ -98,7 +99,8 @@ struct PersonalOverviewCard: View {
         .padding(.vertical, 20)
         .padding(.horizontal, 24)
         .appCardStyle()
-        .padding(.horizontal)
+        // iPhone Duo：和共享账本、设置的卡片左右对齐
+        .padding(.horizontal, isFoldable ? 0 : nil)
         .offset(x: dragOffset)
         .gesture(dragGesture)
         .animation(.spring(response: 0.25, dampingFraction: 0.85, blendDuration: 0.1), value: dragOffset)
@@ -172,6 +174,9 @@ struct AmountView: View {
         Text(formatted)
             .font(.title3.weight(.semibold))
             .foregroundStyle(tint)
+            // 地方窄或金额长：缩小而不是折行
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
     }
 
     private var formatted: String {
@@ -182,29 +187,6 @@ struct AmountView: View {
             return prefix + base
         }
         return base
-    }
-}
-
-private struct AnimatedAmountText: View, Animatable {
-    var amountMinorUnits: Double
-    var currency: CurrencyCode
-    var color: Color
-    var positivePrefix: String = ""
-
-    var animatableData: Double {
-        get { amountMinorUnits }
-        set { amountMinorUnits = newValue }
-    }
-
-    var body: some View {
-        let rounded = Int(amountMinorUnits.rounded())
-        let formatted = AmountFormatter.string(minorUnits: rounded,
-                                               currency: currency,
-                                               locale: Locale.current)
-        let text = rounded > 0 && !positivePrefix.isEmpty ? positivePrefix + formatted : formatted
-        return Text(text)
-            .foregroundStyle(color)
-            .animation(.interpolatingSpring(stiffness: 200, damping: 18), value: rounded)
     }
 }
 
@@ -224,6 +206,11 @@ struct PersonalRecordRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(record.categoryName)
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
+                if let direction = record.transferDescription {
+                    Text(direction)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
                 if !record.note.isEmpty {
                     Text(record.note)
                         .font(.subheadline)
@@ -232,11 +219,16 @@ struct PersonalRecordRow: View {
             }
             Spacer()
             VStack(alignment: .trailing, spacing: 4) {
-                Text(AmountFormatter.string(minorUnits: record.amountMinorUnits,
+                Text(AmountFormatter.string(minorUnits: record.isTransfer ? abs(record.amountMinorUnits) : record.amountMinorUnits,
                                             currency: record.currency,
                                             locale: Locale.current))
-                    .foregroundStyle(record.amountIsPositive ? Color.appSuccess : Color.appDanger)
+                    // 转账只是在自己账户之间挪动，不是支出，不用红色
+                    .foregroundStyle(record.isTransfer ? Color.appTextPrimary : (record.amountIsPositive ? Color.appSuccess : Color.appDanger))
+                    .lineLimit(1)
+                    .fixedSize()
                 Text(timestampText ?? record.occurredAt.formatted(date: .omitted, time: .shortened))
+                    .lineLimit(1)
+                    .fixedSize()
                     .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundStyle(Color.appSecondaryText)
             }
@@ -263,91 +255,54 @@ struct PersonalRecordDetailView: View {
     @ObservedObject var root: PersonalLedgerRootViewModel
     var record: PersonalRecordRowViewData
     var onEdit: (PersonalRecordRowViewData) -> Void
-    @State private var showingDeleteAlert = false
     @State private var storeChangeTick = 0
 
-    private var latest: PersonalTransaction? {
-        root.store.transaction(with: record.id)
+    private var current: PersonalRecordRowViewData {
+        root.store.transaction(with: record.id).flatMap { root.store.row(for: $0) } ?? record
+    }
+
+    private var foreignRate: String? {
+        guard let tx = root.store.transaction(with: record.id),
+              let currency = tx.displayCurrency, let rate = tx.fxRate, currency != current.currency else { return nil }
+        return L.personalTransferFXInfo.localized(currency.rawValue, NumberParsing.rateString(from: rate), current.currency.rawValue)
     }
 
     var body: some View {
         List {
             Section(header: Text(L.personalDetailSection.localized)) {
-                if let tx = latest, let account = root.store.account(with: tx.accountId) {
-                    let categoryName = localizedCategoryName(tx.categoryKey, store: root.store)
-                    DetailRow(title: L.personalDetailCategory.localized, value: categoryName)
-                    DetailRow(title: L.personalDetailAccount.localized, value: root.store.account(with: tx.accountId)?.name ?? record.accountName)
-                    let kindDisplay = PersonalRecordRowViewData(id: tx.remoteId,
-                                                                categoryKey: tx.categoryKey,
-                                                                categoryName: categoryName,
-                                                                categoryColorHex: root.store.categoryColor(for: tx.categoryKey).toHexRGB(),
-                                                                systemImage: root.store.categoryIcon(for: tx.categoryKey),
-                                                                note: tx.note,
-                                                                amountMinorUnits: tx.amountMinorUnits,
-                                                                currency: account.currency,
-                                                                occurredAt: tx.occurredAt,
-                                                                createdAt: tx.createdAt,
-                                                                accountName: account.name,
-                                                                accountId: account.remoteId,
-                                                                entryNature: .transaction(tx.kind),
-                                                                transferDescription: nil).kindDisplay
-                    DetailRow(title: L.personalDetailType.localized, value: kindDisplay)
-                    DetailRow(title: L.personalDetailAmount.localized,
-                              value: AmountFormatter.string(minorUnits: tx.amountMinorUnits,
-                                                             currency: account.currency,
-                                                             locale: Locale.current))
-                    DetailRow(title: L.personalDetailDate.localized,
-                              value: tx.occurredAt.formatted(date: .abbreviated, time: .shortened))
-                    if !tx.note.isEmpty {
-                        DetailRow(title: L.personalDetailNote.localized, value: tx.note)
-                    }
-                } else {
-                    DetailRow(title: L.personalDetailCategory.localized, value: record.categoryName)
-                    DetailRow(title: L.personalDetailAccount.localized, value: record.accountName)
-                    DetailRow(title: L.personalDetailType.localized, value: record.kindDisplay)
-                    DetailRow(title: L.personalDetailAmount.localized,
-                              value: AmountFormatter.string(minorUnits: record.amountMinorUnits,
-                                                             currency: record.currency,
-                                                             locale: Locale.current))
-                    DetailRow(title: L.personalDetailDate.localized,
-                              value: record.occurredAt.formatted(date: .abbreviated, time: .shortened))
-                    if !record.note.isEmpty {
-                        DetailRow(title: L.personalDetailNote.localized, value: record.note)
-                    }
+                // 编辑后显示最新内容；刚被删掉、页面还没退出时显示原来的内容
+                let shown = current
+                DetailRow(title: L.personalDetailCategory.localized, value: shown.categoryName)
+                DetailRow(title: L.personalDetailAccount.localized, value: shown.accountName)
+                DetailRow(title: L.personalDetailType.localized, value: shown.kindDisplay)
+                DetailRow(title: L.personalDetailAmount.localized,
+                          value: AmountFormatter.string(minorUnits: shown.amountMinorUnits, currency: shown.currency, locale: Locale.current))
+                if let foreign = foreignRate {
+                    DetailRow(title: L.personalFieldFXRate.localized, value: foreign)
+                }
+                DetailRow(title: L.personalDetailDate.localized,
+                          value: shown.occurredAt.formatted(date: .abbreviated, time: .shortened))
+                if !shown.note.isEmpty {
+                    DetailRow(title: L.personalDetailNote.localized, value: shown.note)
                 }
             }
         }
-        .navigationTitle(latest != nil ? localizedCategoryName(latest!.categoryKey, store: root.store) : record.categoryName)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                Button(L.edit.localized) { onEdit(record) }
-                Button(role: .destructive) { showingDeleteAlert = true } label: {
-                    Image(systemName: "trash")
-                }
-            }
-        }
+        .scrollContentBackground(.hidden)
+        .background(Color.appBackground)
+        .navigationTitle(current.categoryName)
         .onReceive(root.store.objectWillChange) { _ in
             // bump a state to trigger view refresh when store changes (after edits)
             storeChangeTick &+= 1
         }
-        .alert(L.delete.localized, isPresented: $showingDeleteAlert) {
-            Button(L.cancel.localized, role: .cancel) {}
-            Button(L.delete.localized, role: .destructive) {
-                Task {
-                    try? root.store.deleteTransactionsOrTransfers(ids: [record.id])
-                }
-            }
-        } message: {
-            Text(L.personalDeleteConfirm.localized)
-        }
+        .entryDetailActions(store: root.store, id: record.id) { onEdit(current) }
     }
 }
 
 struct PersonalTransferDetailView: View {
     @ObservedObject var root: PersonalLedgerRootViewModel
     var record: PersonalRecordRowViewData
-    var onEdit: (AccountTransfer) -> Void
-    @State private var showingDeleteAlert = false
+    var onEdit: () -> Void
+    @State private var storeChangeTick = 0
 
     var body: some View {
         List {
@@ -356,12 +311,21 @@ struct PersonalTransferDetailView: View {
                let to = root.store.account(with: transfer.toAccountId) {
                 Section(header: Text(L.personalDetailSection.localized)) {
                     DetailRow(title: L.personalDetailCategory.localized, value: L.personalTransferTitle.localized)
-                    DetailRow(title: L.personalDetailAccount.localized, value: from.name)
-                    DetailRow(title: L.personalDetailNote.localized, value: String(format: L.personalTransferDirection.localized, from.name, to.name))
+                    DetailRow(title: L.personalDetailAccount.localized, value: L.personalTransferDirection.localized(from.name, to.name))
                     DetailRow(title: L.personalDetailAmount.localized,
                               value: AmountFormatter.string(minorUnits: transfer.amountFromMinorUnits,
                                                            currency: from.currency,
                                                            locale: Locale.current))
+                    if from.currency != to.currency {
+                        DetailRow(title: L.personalTransferTo.localized,
+                                  value: AmountFormatter.string(minorUnits: transfer.amountToMinorUnits,
+                                                               currency: to.currency,
+                                                               locale: Locale.current))
+                        DetailRow(title: L.personalFieldFXRate.localized,
+                                  value: L.personalTransferFXInfo.localized(from.currency.rawValue,
+                                                                            NumberParsing.rateString(from: transfer.fxRate),
+                                                                            to.currency.rawValue))
+                    }
                     DetailRow(title: L.personalDetailDate.localized,
                               value: transfer.occurredAt.formatted(date: .abbreviated, time: .shortened))
                     if let fee = transfer.feeMinorUnits, fee > 0 {
@@ -370,55 +334,17 @@ struct PersonalTransferDetailView: View {
                                                                currency: (transfer.feeChargedOn == .from ? from.currency : to.currency),
                                                                locale: Locale.current))
                     }
+                    if !transfer.note.isEmpty {
+                        DetailRow(title: L.personalDetailNote.localized, value: transfer.note)
+                    }
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.appBackground)
         .navigationTitle(L.personalTransferTitle.localized)
-        .toolbar {
-            ToolbarItemGroup(placement: .navigationBarTrailing) {
-                if let transfer = root.store.transfer(with: record.id) {
-                    Button(L.edit.localized) { onEdit(transfer) }
-                }
-                Button(role: .destructive) { showingDeleteAlert = true } label: {
-                    Image(systemName: "trash")
-                }
-            }
-        }
-        .alert(L.delete.localized, isPresented: $showingDeleteAlert) {
-            Button(L.cancel.localized, role: .cancel) {}
-            Button(L.delete.localized, role: .destructive) {
-                Task {
-                    try? root.store.deleteTransactionsOrTransfers(ids: [record.id])
-                }
-            }
-        } message: {
-            Text(L.personalDeleteConfirm.localized)
-        }
-    }
-}
-
-enum PersonalTransferEditSheet {
-    static func present(root: PersonalLedgerRootViewModel, transferId: UUID) {
-        // Simple runtime presentation via UIKit bridge
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootVC = scene.windows.first?.rootViewController else { return }
-        let host = UIHostingController(rootView: PersonalTransferEditHost(root: root, transferId: transferId))
-        rootVC.present(host, animated: true)
-    }
-}
-
-private struct PersonalTransferEditHost: View {
-    @Environment(\.dismiss) private var dismiss
-    let root: PersonalLedgerRootViewModel
-    let transferId: UUID
-
-    var body: some View {
-        NavigationStack {
-            PersonalTransferFormView(viewModel: root.makeTransferFormViewModel(transferId: transferId)) {
-                dismiss()
-            }
-            .navigationTitle(L.personalTransferTitle.localized)
-        }
+        .onReceive(root.store.objectWillChange) { _ in storeChangeTick &+= 1 }
+        .entryDetailActions(store: root.store, id: record.id) { onEdit() }
     }
 }
 
@@ -432,6 +358,50 @@ private struct DetailRow: View {
             Spacer()
             Text(value)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private extension View {
+    /// 记录和转账详情页共用：右上角的编辑、删除按钮，以及删除确认。
+    func entryDetailActions(store: PersonalLedgerStore, id: UUID, onEdit: @escaping () -> Void) -> some View {
+        modifier(EntryDetailActions(store: store, id: id, onEdit: onEdit))
+    }
+}
+
+private struct EntryDetailActions: ViewModifier {
+    let store: PersonalLedgerStore
+    let id: UUID
+    let onEdit: () -> Void
+    @State private var showingDeleteAlert = false
+    @State private var deleteError: String?
+
+    func body(content: Content) -> some View {
+        content
+            .toolbar {
+                ToolbarItemGroup(placement: .navigationBarTrailing) {
+                    Button(action: onEdit) {
+                        Text(L.edit.localized).foldableToolbarLabel(systemImage: "pencil")
+                    }
+                    Button(role: .destructive) { showingDeleteAlert = true } label: {
+                        Label(L.delete.localized, systemImage: "trash")
+                    }
+                }
+            }
+            .alert(L.delete.localized, isPresented: $showingDeleteAlert) {
+                Button(L.cancel.localized, role: .cancel) {}
+                Button(L.delete.localized, role: .destructive) {
+                    do {
+                        try store.deleteTransactionsOrTransfers(ids: [id])
+                    } catch {
+                        deleteError = error.localizedDescription
+                    }
+                }
+            } message: {
+                Text(L.personalDeleteConfirm.localized)
+            }
+            .errorAlert($deleteError)
     }
 }

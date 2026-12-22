@@ -30,20 +30,22 @@ final class PersonalRecordFormViewModel: ObservableObject {
     @Published private(set) var templates: [PersonalRecordTemplateViewData] = []
     @Published private(set) var categoryOptions: [PersonalCategoryOption] = []
 
-    var accounts: [PersonalAccount] { store.activeAccounts }
+    /// 可选的账户；正在编辑的记录属于已归档账户时，那个账户也列出来，否则选择框是空的。
+    var accounts: [PersonalAccount] {
+        guard let current = currentAccount(), current.status == .archived else { return store.activeAccounts }
+        return store.activeAccounts + [current]
+    }
+    var isEditing: Bool { editingRecord != nil }
     var currencyOptions: [CurrencyCode] { CurrencyCode.allCases }
     var accountCurrencyCode: String {
         currentAccount()?.currency.rawValue ?? amountCurrency.rawValue
     }
     var fxRatePlaceholder: String {
-        let value: Decimal
-        if let account = currentAccount() {
-            value = defaultFXRate(for: account)
-        } else {
-            value = store.safeDefaultFXRate() ?? 1
+        guard let account = currentAccount(),
+              let rate = store.exchangeRate(from: amountCurrency, to: account.currency) else {
+            return L.personalFieldFXRate.localized
         }
-        let string = NSDecimalNumber(decimal: value).stringValue
-        return L.personalFXPlaceholder.localized(string)
+        return L.personalFXPlaceholder.localized(NumberParsing.rateString(from: rate))
     }
     var feePlaceholder: String {
         let value = store.safeDefaultConversionFee() ?? 0
@@ -59,7 +61,9 @@ final class PersonalRecordFormViewModel: ObservableObject {
         let trimmed = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
         let rateText: String
         if let parsed = NumberParsing.parseDecimal(trimmed), parsed > 0 {
-            rateText = NSDecimalNumber(decimal: parsed).stringValue
+            rateText = NumberParsing.rateString(from: parsed)
+        } else if trimmed.isEmpty, let known = store.exchangeRate(from: from, to: to) {
+            rateText = NumberParsing.rateString(from: known)
         } else {
             rateText = "?"
         }
@@ -83,7 +87,9 @@ final class PersonalRecordFormViewModel: ObservableObject {
             self.note = record.note
             self.amountCurrency = record.currency
         } else {
-            let defaultAccountId = store.safeLastUsedAccountId() ?? store.activeAccounts.first?.remoteId
+            // 上次用的账户可能已经归档，归档的不能再作默认
+            let lastUsed = store.safeLastUsedAccountId().flatMap { id in store.activeAccounts.first { $0.remoteId == id } }
+            let defaultAccountId = (lastUsed ?? store.activeAccounts.first)?.remoteId
             self.accountId = defaultAccountId
             if let account = store.activeAccounts.first(where: { $0.remoteId == defaultAccountId }) {
                 self.amountCurrency = account.currency
@@ -109,11 +115,6 @@ final class PersonalRecordFormViewModel: ObservableObject {
         updateFXState()
     }
 
-    func toggleKind(_ newKind: PersonalTransactionKind) {
-        kind = newKind
-        updateFXState()
-    }
-
     func selectAmountCurrency(_ currency: CurrencyCode) {
         amountCurrency = currency
         userSetCustomCurrency = currentAccount()?.currency != currency
@@ -123,19 +124,6 @@ final class PersonalRecordFormViewModel: ObservableObject {
     private func currentAccount() -> PersonalAccount? {
         guard let accountId else { return nil }
         return store.account(with: accountId)
-    }
-
-    private func defaultFXRate(for account: PersonalAccount) -> Decimal {
-        if account.currency == store.safePrimaryDisplayCurrency() {
-            return 1
-        }
-        if let stored = store.safeFXRate(for: account.currency), stored > 0 {
-            return stored
-        }
-        if let fallback = store.safeDefaultFXRate(), fallback > 0 {
-            return fallback
-        }
-        return 1
     }
 
     private func updateFXState() {
@@ -164,24 +152,25 @@ final class PersonalRecordFormViewModel: ObservableObject {
     func invertFXRate() {
         let trimmed = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = NumberParsing.parseDecimal(trimmed), parsed > 0 else { return }
-        let inverted = 1 / parsed
-        fxRateText = NSDecimalNumber(decimal: inverted).stringValue
+        fxRateText = NumberParsing.rateString(from: 1 / parsed)
     }
 
     func applyTemplate(_ template: PersonalRecordTemplateViewData) {
         kind = .expense
-        if let id = template.accountId, store.account(with: id) != nil {
+        // 模版没有指定账户（或账户已归档）时，保留用户已经选好的
+        if let id = template.accountId, store.activeAccounts.contains(where: { $0.remoteId == id }) {
             accountId = id
-        } else {
-            accountId = nil
         }
         if template.amountMinorUnits > 0 {
             amountCurrency = template.currency
             userSetCustomCurrency = currentAccount()?.currency != template.currency
             amountText = Self.decimalString(from: template.amountMinorUnits)
+        } else if let account = currentAccount(), !userSetCustomCurrency {
+            amountCurrency = account.currency
         }
         if !template.categoryKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             categoryKey = template.categoryKey
+            reloadCategories()
         }
         if let note = template.note {
             self.note = note
@@ -189,7 +178,11 @@ final class PersonalRecordFormViewModel: ObservableObject {
         updateFXState()
     }
 
+    private var hasSaved = false
+
     func submit() async -> Bool {
+        // 连点两次「保存」不能记两笔
+        guard !isSaving, !hasSaved else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -203,7 +196,10 @@ final class PersonalRecordFormViewModel: ObservableObject {
                 let trimmedRate = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
                 let effectiveRate: Decimal
                 if trimmedRate.isEmpty {
-                    effectiveRate = defaultFXRate(for: account)
+                    guard let known = store.exchangeRate(from: amountCurrency, to: account.currency) else {
+                        throw PersonalLedgerError.exchangeRateRequired(from: amountCurrency, to: account.currency)
+                    }
+                    effectiveRate = known
                 } else {
                     guard let rate = NumberParsing.parseDecimal(trimmedRate), rate > 0 else {
                         throw PersonalLedgerError.invalidExchangeRate
@@ -217,7 +213,7 @@ final class PersonalRecordFormViewModel: ObservableObject {
             if showFXField {
                 let trimmedFee = feeText.trimmingCharacters(in: .whitespacesAndNewlines)
                 if trimmedFee.isEmpty {
-                    feeValue = store.preferences.defaultConversionFee ?? 0
+                    feeValue = store.safeDefaultConversionFee() ?? 0
                 } else {
                     guard let parsed = NumberParsing.parseDecimal(trimmedFee), parsed >= 0 else {
                         throw PersonalLedgerError.amountMustBePositive
@@ -228,6 +224,9 @@ final class PersonalRecordFormViewModel: ObservableObject {
                 feeValue = 0
             }
 
+            // 编辑时只改了备注等内容：原来的外币信息和附件照旧保留
+            let original = editingRecord.flatMap { store.transaction(with: $0.id) }
+            let keepsForeignInfo = !showFXField && original.map { store.currency(for: $0.accountId) } == account.currency
             let input = PersonalTransactionInput(id: editingRecord?.id,
                                                  kind: kind,
                                                  accountId: account.remoteId,
@@ -235,11 +234,16 @@ final class PersonalRecordFormViewModel: ObservableObject {
                                                  amount: convertedAmount,
                                                  occurredAt: occurredAt,
                                                  note: note,
-                                                 displayCurrency: showFXField ? amountCurrency : nil,
-                                                 fxRate: fxRate)
+                                                 attachmentPath: original?.attachmentPath,
+                                                 displayCurrency: showFXField ? amountCurrency : (keepsForeignInfo ? original?.displayCurrency : nil),
+                                                 fxRate: showFXField ? fxRate : (keepsForeignInfo ? original?.fxRate : nil))
             _ = try store.saveTransaction(input)
+            hasSaved = true
+            if let fxRate {
+                try store.rememberExchangeRate(fxRate, from: amountCurrency, to: account.currency)
+            }
             if showFXField, feeValue > 0, editingRecord == nil {
-            let previousCategory = store.safeLastUsedCategoryKey()
+                let previousCategory = store.safeLastUsedCategoryKey()
                 let feeNote: String
                 if note.isEmpty {
                     feeNote = L.personalConversionFeeNote.localized
@@ -287,6 +291,12 @@ final class PersonalRecordFormViewModel: ObservableObject {
             categoryKey = "fees"
             return
         }
+        // 编辑的记录原来的分类已经不在了：归到「其他」，不要悄悄换成别的分类
+        if editingRecord != nil,
+           let other = categoryOptions.first(where: { $0.key == (kind == .income ? "otherIncome" : "other") }) {
+            categoryKey = other.key
+            return
+        }
         if let last = store.safeLastUsedCategoryKey(),
            categoryOptions.contains(where: { $0.key == last }) {
             categoryKey = last
@@ -304,29 +314,11 @@ final class PersonalRecordFormViewModel: ObservableObject {
 
     private static func decimalString(from minorUnits: Int) -> String {
         let decimal = SettlementMath.decimal(fromMinorUnits: minorUnits, scale: 2)
-        return NSDecimalNumber(decimal: decimal).stringValue
+        return NumberParsing.editableString(from: decimal)
     }
 
     private func loadTemplates() {
-        templates = store.recordTemplates.map { template in
-            let accountName: String?
-            if let id = template.accountId, let account = store.account(with: id) {
-                accountName = account.name
-            } else {
-                accountName = nil
-            }
-            let category = store.categoryOption(for: template.categoryKey)
-            return PersonalRecordTemplateViewData(id: template.remoteId,
-                                                  name: template.name,
-                                                  accountId: template.accountId,
-                                                  accountName: accountName,
-                                                  amountMinorUnits: template.amountMinorUnits,
-                                                  currency: template.currency,
-                                                  categoryKey: template.categoryKey,
-                                                  categoryName: category?.localizedName ?? (template.categoryKey.isEmpty ? L.personalTemplatesNoCategory.localized : template.categoryKey),
-                                                  systemImage: category?.systemImage ?? store.categoryIcon(for: template.categoryKey),
-                                                  note: template.note)
-        }
+        templates = store.recordTemplates.map { store.row(for: $0) }
     }
 
     private func subscribeToStore() {

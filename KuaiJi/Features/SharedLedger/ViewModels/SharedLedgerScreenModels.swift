@@ -49,13 +49,6 @@ final class LedgerListScreenModel: ObservableObject, LedgerListViewModelProtocol
         root?.createLedger(name: name, memberIds: memberIds, currency: currency)
     }
 
-    func deleteLedgers(at offsets: IndexSet) {
-        guard let root else { return }
-        let ids = offsets.compactMap { ledgers.indices.contains($0) ? ledgers[$0].id : nil }
-        ledgers.remove(atOffsets: offsets)
-        ids.forEach { root.deleteLedger(ledgerId: $0) }
-    }
-
     func deleteLedger(id: UUID) {
         root?.deleteLedger(ledgerId: id)
     }
@@ -95,39 +88,16 @@ final class FriendListScreenModel: ObservableObject, FriendListViewModelProtocol
         return root?.addFriendFromQRCode(userId: userId, named: name, emoji: emoji, currency: currency) ?? false
     }
 
-    func deleteFriend(at offsets: IndexSet) {
-        guard let root else { return }
-        let ids = offsets.compactMap { friends.indices.contains($0) ? friends[$0].id : nil }
-        friends.remove(atOffsets: offsets)
-        root.deleteFriends(ids: ids)
+    func deleteFriend(id: UUID) {
+        root?.deleteFriends(ids: [id])
+    }
+
+    func ledgerNames(withFriend id: UUID) -> [String] {
+        root?.dataManager?.ledgerNames(withMember: id) ?? []
     }
 
     func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?) {
         root?.updateFriend(id: id, name: name, currency: currency, emoji: emoji)
-    }
-}
-
-@MainActor
-final class RecordsScreenModel: ObservableObject, RecordsViewModelProtocol {
-    @Published private(set) var records: [LedgerRecordViewData]
-    private weak var root: AppRootViewModel?
-    private var cancellables: Set<AnyCancellable> = []
-
-    init(root: AppRootViewModel) {
-        self.root = root
-        self.records = root.allLedgerRecords()
-
-        root.$ledgerSummaries
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                self?.refresh()
-            }
-            .store(in: &cancellables)
-    }
-
-    func refresh() {
-        guard let root else { return }
-        records = root.allLedgerRecords()
     }
 }
 
@@ -271,12 +241,6 @@ final class ExpenseFormScreenModel: ObservableObject, ExpenseFormViewModelProtoc
 
     var currencyCode: String { ledgerCurrency.rawValue }
 
-    var participantNames: String {
-        guard let root else { return "" }
-        let names = draft.participantShares.compactMap { root.member(with: $0.userId)?.name }
-        return names.isEmpty ? "暂无成员" : names.joined(separator: "、")
-    }
-
     var selectableOtherPayers: [MemberSummaryViewData] {
         availableMembers.filter { $0.id != currentUserId }
     }
@@ -326,26 +290,25 @@ final class ExpenseFormScreenModel: ObservableObject, ExpenseFormViewModelProtoc
         root.$ledgerSummaries
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, let root = self.root else { return }
-                self.availableMembers = root.ledgerMembers(ledgerId: self.ledgerId)
-                if !self.selectableOtherPayers.contains(where: { $0.id == self.selectedOtherPayerId }) {
-                    self.selectedOtherPayerId = self.selectableOtherPayers.first?.id
-                }
-                self.applySplitConfiguration()
+                self?.reloadMembers()
             }
             .store(in: &cancellables)
 
         root.$friends
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, let root = self.root else { return }
-                self.availableMembers = root.ledgerMembers(ledgerId: self.ledgerId)
-                if !self.selectableOtherPayers.contains(where: { $0.id == self.selectedOtherPayerId }) {
-                    self.selectedOtherPayerId = self.selectableOtherPayers.first?.id
-                }
-                self.applySplitConfiguration()
+                self?.reloadMembers()
             }
             .store(in: &cancellables)
+    }
+
+    private func reloadMembers() {
+        guard let root else { return }
+        availableMembers = root.ledgerMembers(ledgerId: ledgerId)
+        if !selectableOtherPayers.contains(where: { $0.id == selectedOtherPayerId }) {
+            selectedOtherPayerId = selectableOtherPayers.first?.id
+        }
+        applySplitConfiguration()
     }
 
     func selectSplitOption(_ option: ExpenseSplitOption) {
@@ -403,7 +366,7 @@ final class ExpenseFormScreenModel: ObservableObject, ExpenseFormViewModelProtoc
         }
         
         guard !draft.participantShares.isEmpty else {
-            validationError = "请至少选择一位参与者"
+            validationError = L.expenseValidationNoParticipants.localized
             return false
         }
         
@@ -431,7 +394,7 @@ final class ExpenseFormScreenModel: ObservableObject, ExpenseFormViewModelProtoc
                 currency: ledgerCurrency,
                 locale: locale
             )
-            validationError = "金额太小！至少需要 \(formattedMin) 才能让 \(participantCount) 位参与者每人分摊至少 0.01 元"
+            validationError = L.expenseValidationAmountTooSmall.localized(formattedMin, participantCount)
             return false
         }
         

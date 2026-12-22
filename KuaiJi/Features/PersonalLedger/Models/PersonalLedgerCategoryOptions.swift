@@ -39,7 +39,6 @@ struct PersonalCategoryOption: Identifiable, Hashable, Sendable {
     }
 
     static let commonExpenseKeys: [String] = ExpenseCategory.allCases.map { $0.rawValue }
-    static let commonIncomeKeys: [String] = ["salary", "bonus", "investment", "sideHustle", "giftIncome", "refund", "otherIncome"]
 
     init(key: String,
          nameKey: String,
@@ -76,19 +75,6 @@ struct PersonalCategoryOption: Identifiable, Hashable, Sendable {
 }
 
 private let systemCategoryColorHex: [String: String] = [
-    // Expenses
-    "food": "FF7F50",
-    "transport": "4C9CFF",
-    "accommodation": "A86BFF",
-    "entertainment": "FFB347",
-    "utilities": "4FB286",
-    "selfImprovement": "FF6FAF",
-    "school": "6EC6A6",
-    "medical": "FF6B6B",
-    "clothing": "8E9CFF",
-    "investment": "4DD0E1",
-    "social": "F0C419",
-    "other": "8D8D93",
     // Income
     "salary": "36CFC9",
     "bonus": "FF9F59",
@@ -110,10 +96,10 @@ private func systemCategoryColor(for key: String) -> Color {
 
 let systemExpenseCategories: [PersonalCategoryOption] = ExpenseCategory.allCases.map { category in
     PersonalCategoryOption(key: category.rawValue,
-                           nameKey: sharedExpenseNameKey(for: category),
-                           systemImage: sharedExpenseIcon(for: category),
+                           nameKey: category.nameKey,
+                           systemImage: category.systemImage,
                            group: .expense,
-                           color: systemCategoryColor(for: category.rawValue))
+                           color: category.color)
 }
 
 let systemIncomeCategories: [PersonalCategoryOption] = [
@@ -129,54 +115,6 @@ let systemIncomeCategories: [PersonalCategoryOption] = [
 let feeCategories: [PersonalCategoryOption] = [
     PersonalCategoryOption(key: "fees", nameKey: "personal.category.fees", systemImage: "creditcard", group: .neutral, color: systemCategoryColor(for: "fees"))
 ]
-
-// Backward compatibility aliases
-let expenseCategories = systemExpenseCategories
-let incomeCategories = systemIncomeCategories
-
-func iconForCategory(key: String) -> String {
-    if let match = (expenseCategories + incomeCategories + feeCategories).first(where: { $0.key == key }) {
-        return match.systemImage
-    }
-    if let legacy = legacyExpenseIconMap[key] {
-        return legacy
-    }
-    return "tag"
-}
-
-private func sharedExpenseNameKey(for category: ExpenseCategory) -> String {
-    switch category {
-    case .food: return L.categoryFood
-    case .transport: return L.categoryTransport
-    case .accommodation: return L.categoryAccommodation
-    case .entertainment: return L.categoryEntertainment
-    case .utilities: return L.categoryUtilities
-    case .selfImprovement: return L.categorySelfImprovement
-    case .school: return L.categorySchool
-    case .medical: return L.categoryMedical
-    case .clothing: return L.categoryClothing
-    case .investment: return L.categoryInvestment
-    case .social: return L.categorySocial
-    case .other: return L.categoryOther
-    }
-}
-
-private func sharedExpenseIcon(for category: ExpenseCategory) -> String {
-    switch category {
-    case .food: return "fork.knife"
-    case .transport: return "car.fill"
-    case .accommodation: return "bed.double.fill"
-    case .entertainment: return "theatermasks.fill"
-    case .utilities: return "lightbulb.fill"
-    case .selfImprovement: return "brain.head.profile"
-    case .school: return "graduationcap.fill"
-    case .medical: return "cross.case.fill"
-    case .clothing: return "tshirt.fill"
-    case .investment: return "chart.line.uptrend.xyaxis"
-    case .social: return "person.2.fill"
-    case .other: return "ellipsis.circle.fill"
-    }
-}
 
 let legacyExpenseIconMap: [String: String] = [
     "shopping": "bag.fill",

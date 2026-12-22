@@ -17,7 +17,6 @@ protocol LedgerListViewModelProtocol: ObservableObject {
     var availableMembers: [MemberSummaryViewData] { get }
     var currentUser: MemberSummaryViewData { get }
     func createLedger(name: String, memberIds: [UUID], currency: CurrencyCode)
-    func deleteLedgers(at offsets: IndexSet)
     func deleteLedger(id: UUID)
     func archiveLedger(id: UUID)
     func unarchiveLedger(id: UUID)
@@ -43,7 +42,6 @@ protocol ExpenseFormViewModelProtocol: ObservableObject {
     var draft: ExpenseDraftViewData { get set }
     var splitPreview: [NetBalanceViewData] { get }
     var currencyCode: String { get }
-    var participantNames: String { get }
     var splitOption: ExpenseSplitOption { get }
     var availableMembers: [MemberSummaryViewData] { get }
     var selectableOtherPayers: [MemberSummaryViewData] { get }
@@ -63,39 +61,18 @@ protocol ExpenseFormViewModelProtocol: ObservableObject {
 }
 
 @MainActor
-protocol SettlementViewModelProtocol: ObservableObject {
-    var netBalances: [NetBalanceViewData] { get }
-    var transferPlan: [TransferRecordViewData] { get }
-    func generatePlan()
-    func clearAllBalances()
-}
-
-@MainActor
-protocol MemberDetailViewModelProtocol: ObservableObject {
-    var member: MemberSummaryViewData { get }
-    var breakdown: [CategoryBreakdown] { get }
-    var timeline: [TimeSeriesPoint] { get }
-}
-
-@MainActor
 protocol FriendListViewModelProtocol: ObservableObject {
     var friends: [MemberSummaryViewData] { get }
     func addFriend(named name: String, emoji: String?, currency: CurrencyCode)
     func addFriendFromQRCode(userId: String, named name: String, emoji: String?, currency: CurrencyCode) -> Bool
-    func deleteFriend(at offsets: IndexSet)
+    func deleteFriend(id: UUID)
+    /// 这位朋友还在哪些账本里；不为空时不能删除。
+    func ledgerNames(withFriend id: UUID) -> [String]
     func updateFriend(id: UUID, name: String, currency: CurrencyCode, emoji: String?)
 }
 
 @MainActor
-protocol RecordsViewModelProtocol: ObservableObject {
-    var records: [LedgerRecordViewData] { get }
-    func refresh()
-}
-
-@MainActor
 protocol SettingsViewModelProtocol: ObservableObject {
-    var uiState: SettingsViewState { get set }
-    func persist()
     func clearAllData()
     func eraseAbsolutelyAll()
     func getCurrentUser() -> UserProfile?

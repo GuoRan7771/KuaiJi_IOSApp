@@ -15,12 +15,14 @@ struct ContactView: View {
     @State private var rotationAngle: Double = 0
     @State private var pulseScale: CGFloat = 1.0
     @State private var activeCard: ContactCardKind?
+    @State private var containerWidth: CGFloat = 0
     
     var body: some View {
         ZStack {
             // Liquid glass background with animated gradient
             AnimatedLiquidBackground()
                 .ignoresSafeArea()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
             
             VStack(spacing: 40) {
                 Spacer()
@@ -112,7 +114,7 @@ struct ContactView: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: totalHeight, alignment: .top)
                     }
-                    .frame(height: max(260, UIScreen.main.bounds.width * 0.6))
+                    .frame(height: max(260, containerWidth * 0.6))
                 }
                 
                 Spacer()

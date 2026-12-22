@@ -53,24 +53,11 @@ extension CurrencyCode {
     }
 
     var displayLabel: String { "\(symbol) \(rawValue)" }
-}
 
-struct Money: Codable, Hashable, Sendable {
-    var currency: CurrencyCode
-    /// Stored in minor units (e.g., cents). Guarantees 0.01 precision.
-    var minorUnits: Int
-
-    init(currency: CurrencyCode, minorUnits: Int) {
-        self.currency = currency
-        self.minorUnits = minorUnits
+    /// 手机所在地区的货币；不支持时用人民币。
+    static var regionDefault: CurrencyCode {
+        Locale.current.currency.flatMap { CurrencyCode(rawValue: $0.identifier.uppercased()) } ?? .cny
     }
-
-    init(currency: CurrencyCode, amount: Decimal) {
-        self.currency = currency
-        self.minorUnits = SettlementMath.minorUnits(from: amount, scale: 2)
-    }
-
-    var decimalValue: Decimal { SettlementMath.decimal(fromMinorUnits: minorUnits, scale: 2) }
 }
 
 enum LedgerRole: String, Codable, CaseIterable, Sendable {
@@ -527,11 +514,6 @@ struct ExpenseInput: Hashable, Sendable {
     var participants: [ExpenseParticipantShare]
     var isSettlement: Bool  // 标记是否为清账记录
     
-    // 计算属性：判断是否为清账记录
-    var isSettlementRecord: Bool {
-        return isSettlement
-    }
-
     init(id: UUID = UUID(),
          ledgerId: UUID,
          payerId: UUID,
@@ -558,6 +540,26 @@ struct ExpenseInput: Hashable, Sendable {
         self.metadata = metadata
         self.participants = participants
         self.isSettlement = isSettlement
+    }
+}
+
+extension ExpenseInput {
+    init(_ expense: Expense, participants: [ExpenseParticipant]) {
+        self.init(id: expense.remoteId,
+                  ledgerId: expense.ledgerId,
+                  payerId: expense.payerId,
+                  title: expense.title,
+                  note: expense.note,
+                  category: expense.category,
+                  amountMinorUnits: expense.amountMinorUnits,
+                  currency: expense.currency,
+                  date: expense.date,
+                  splitStrategy: expense.splitStrategy,
+                  metadata: expense.metadata,
+                  participants: participants.map {
+                      ExpenseParticipantShare(userId: $0.userId, shareType: $0.shareType, shareValue: $0.shareValue)
+                  },
+                  isSettlement: expense.isSettlement == true)  // nil 或 false 都视为非清账记录
     }
 }
 

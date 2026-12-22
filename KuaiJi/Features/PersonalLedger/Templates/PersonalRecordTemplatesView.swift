@@ -46,13 +46,9 @@ struct PersonalRecordTemplateFormView: View {
             Section(header: Text(L.expenseBasicInfo.localized)) {
                 HStack {
                     TextField(L.personalFieldAmount.localized, text: $viewModel.amountText)
-                        .keyboardType(.decimalPad)
                         .font(.title3)
                         .fontWeight(.semibold)
-                        .onChange(of: viewModel.amountText) { oldValue, newValue in
-                            let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
-                            if validated != newValue { viewModel.amountText = validated }
-                        }
+                        .decimalInput($viewModel.amountText)
                     Menu {
                         ForEach(viewModel.currencyOptions, id: \.self) { code in
                             Button(action: { viewModel.currency = code }) {
@@ -112,22 +108,24 @@ struct PersonalRecordTemplateFormView: View {
             }
         }
         .navigationTitle(viewModel.isEditing ? L.edit.localized : L.personalTemplatesCreate.localized)
-        .alert(viewModel.errorMessage ?? "", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { _ in viewModel.errorMessage = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .errorAlert($viewModel.errorMessage)
     }
 }
 
 struct PersonalRecordTemplatesView: View {
     @ObservedObject var root: PersonalLedgerRootViewModel
     @StateObject private var viewModel: PersonalRecordTemplatesViewModel
-    @State private var showingForm = false
-    @State private var editingTemplateId: UUID?
+    @State private var form: FormTarget?
     @State private var pendingDeleteId: UUID?
 
-    init(root: PersonalLedgerRootViewModel, viewModel: PersonalRecordTemplatesViewModel) {
+    private struct FormTarget: Identifiable {
+        let id = UUID()
+        var templateId: UUID?
+    }
+
+    init(root: PersonalLedgerRootViewModel, viewModel: @autoclosure @escaping () -> PersonalRecordTemplatesViewModel) {
         self.root = root
-        _viewModel = StateObject(wrappedValue: viewModel)
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {
@@ -144,8 +142,7 @@ struct PersonalRecordTemplatesView: View {
                         PersonalTemplateLabel(template: template)
                             .contentShape(Rectangle())
                             .onTapGesture {
-                                editingTemplateId = template.id
-                                showingForm = true
+                                form = FormTarget(templateId: template.id)
                             }
                             .swipeActions {
                                 Button(role: .destructive) {
@@ -154,8 +151,7 @@ struct PersonalRecordTemplatesView: View {
                                     Label(L.delete.localized, systemImage: "trash")
                                 }
                                 Button {
-                                    editingTemplateId = template.id
-                                    showingForm = true
+                                    form = FormTarget(templateId: template.id)
                                 } label: {
                                     Label(L.edit.localized, systemImage: "pencil")
                                 }
@@ -178,25 +174,23 @@ struct PersonalRecordTemplatesView: View {
         .navigationTitle(L.personalTemplatesTitle.localized)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button(action: { editingTemplateId = nil; showingForm = true }) {
-                    Image(systemName: "plus")
+                Button(action: { form = FormTarget() }) {
+                    Label(L.personalTemplatesCreate.localized, systemImage: "plus")
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                EditButton()
+                FoldableEditButton()
             }
         }
         .task { await viewModel.refresh() }
         .refreshable { await viewModel.refresh() }
-        .sheet(isPresented: $showingForm) {
-            PersonalRecordTemplateFormHost(root: root, templateId: editingTemplateId) {
-                showingForm = false
+        .sheet(item: $form) { target in
+            PersonalRecordTemplateFormHost(root: root, templateId: target.templateId) {
+                form = nil
                 Task { await viewModel.refresh() }
             }
         }
-        .alert(viewModel.lastError ?? "", isPresented: Binding(get: { viewModel.lastError != nil }, set: { _ in viewModel.lastError = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .errorAlert($viewModel.lastError)
         .alert(L.delete.localized, isPresented: Binding(get: { pendingDeleteId != nil }, set: { v in if !v { pendingDeleteId = nil } })) {
             Button(L.cancel.localized, role: .cancel) { pendingDeleteId = nil }
             Button(L.delete.localized, role: .destructive) {

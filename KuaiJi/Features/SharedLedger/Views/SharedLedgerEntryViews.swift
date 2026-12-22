@@ -43,28 +43,29 @@ struct ExpenseFormView<Model: ExpenseFormViewModelProtocol>: View {
                         .focused($isAmountFocused)
                         .onChange(of: amountText) { oldValue, newValue in
                             // 实时验证并限制只能输入2位小数
-                            let validated = validateDecimalInput(newValue, maxDecimalPlaces: 2, oldValue: oldValue)
+                            let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, oldValue: oldValue)
                             if validated != newValue {
                                 amountText = validated
                             }
-                            if let decimal = parseDecimal(from: validated) {
+                            if let decimal = NumberParsing.parseDecimal(validated) {
                                 viewModel.draft.amount = decimal
+                                viewModel.regeneratePreview()
+                            } else if validated.isEmpty {
+                                // 清空输入时同步清零，避免直接点保存时沿用删除前的金额
+                                viewModel.draft.amount = 0
                                 viewModel.regeneratePreview()
                             }
                         }
                         .onChange(of: isAmountFocused) { oldValue, focused in
-                            let separator = decimalSeparator
-                            let zeroString = "0\(separator)00"
-                            if focused && amountText == zeroString {
+                            if focused && amountText == placeholderText {
                                 amountText = ""
                             } else if !focused && amountText.isEmpty {
-                                amountText = zeroString
+                                amountText = placeholderText
                             }
                         }
                         .onAppear {
-                            let separator = decimalSeparator
                             if viewModel.draft.amount == 0 {
-                                amountText = "0\(separator)00"
+                                amountText = placeholderText
                             } else {
                                 // 使用当前区域设置格式化金额
                                 amountText = formatAmount(viewModel.draft.amount)
@@ -262,7 +263,7 @@ struct ExpenseFormView<Model: ExpenseFormViewModelProtocol>: View {
     private var selectedOtherPayerName: String {
         guard let id = viewModel.selectedOtherPayerId,
               let member = viewModel.selectableOtherPayers.first(where: { $0.id == id }) else {
-            return "请选择"
+            return L.splitSelectPayer.localized
         }
         return member.name
     }
@@ -273,20 +274,10 @@ struct ExpenseFormView<Model: ExpenseFormViewModelProtocol>: View {
             viewModel.regeneratePreview()
         })
     }
-    
-    /// 获取当前区域设置的小数分隔符
-    private var decimalSeparator: String {
-        Locale.current.decimalSeparator ?? "."
-    }
-    
-    /// 获取当前区域设置的千位分隔符
-    private var groupingSeparator: String {
-        Locale.current.groupingSeparator ?? ","
-    }
-    
+
     /// placeholder 文本（根据地区设置显示）
     private var placeholderText: String {
-        "0\(decimalSeparator)00"
+        "0\(NumberParsing.decimalSeparator())00"
     }
     
     /// 使用当前区域设置格式化金额
@@ -298,65 +289,12 @@ struct ExpenseFormView<Model: ExpenseFormViewModelProtocol>: View {
         formatter.maximumFractionDigits = 2
         return formatter.string(from: NSDecimalNumber(decimal: amount)) ?? "\(amount)"
     }
-    
-    /// 使用当前区域设置解析 Decimal
-    private func parseDecimal(from string: String) -> Decimal? {
-        // 移除千位分隔符
-        let cleanString = string.replacingOccurrences(of: groupingSeparator, with: "")
-        
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale.current
-        
-        if let number = formatter.number(from: cleanString) {
-            return number.decimalValue
-        }
-        return nil
-    }
-    
-    /// 验证并限制小数输入位数（支持不同地区的小数分隔符）
-    private func validateDecimalInput(_ input: String, maxDecimalPlaces: Int, oldValue: String) -> String {
-        // 允许空字符串
-        if input.isEmpty { return input }
-        
-        let separator = decimalSeparator
-        
-        // 移除千位分隔符（用户可能复制粘贴了包含千位分隔符的数字）
-        let cleanInput = input.replacingOccurrences(of: groupingSeparator, with: "")
-        
-        // 检查小数点
-        let components = cleanInput.split(separator: Character(separator), omittingEmptySubsequences: false)
-        
-        // 只允许一个小数点
-        if components.count > 2 { return oldValue }
-        
-        // 限制小数位数
-        if components.count == 2 {
-            let decimalPart = String(components[1])
-            if decimalPart.count > maxDecimalPlaces {
-                // 截断到最大位数
-                return "\(components[0])\(separator)\(decimalPart.prefix(maxDecimalPlaces))"
-            }
-        }
-        
-        // 验证是否为有效数字（包括"10."这样的中间状态）
-        if cleanInput.last?.description == separator {
-            // 允许以小数点结尾（输入中间状态）
-            let prefix = String(cleanInput.dropLast())
-            if prefix.isEmpty || parseDecimal(from: prefix) != nil {
-                return cleanInput
-            }
-        }
-        
-        guard parseDecimal(from: cleanInput) != nil else { return oldValue }
-        
-        return cleanInput
-    }
 }
 
 struct ExpenseFormHost: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel: ExpenseFormScreenModel
+    @State private var hasSaved = false
 
     init(rootViewModel: AppRootViewModel, ledgerId: UUID) {
         _viewModel = StateObject(wrappedValue: rootViewModel.makeExpenseFormViewModel(ledgerId: ledgerId))
@@ -373,7 +311,9 @@ struct ExpenseFormHost: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(L.save.localized) {
                             // 先验证，验证通过才保存
-                            if viewModel.validateSplitAmounts() {
+                            // 连点两次「保存」不能记两笔
+                            if !hasSaved, viewModel.validateSplitAmounts() {
+                                hasSaved = true
                                 viewModel.saveDraft()
                                 dismiss()
                             }
@@ -382,135 +322,6 @@ struct ExpenseFormHost: View {
                         .disabled(viewModel.draft.amount <= .zero)
                     }
                 }
-        }
-    }
-}
-
-struct SettlementHost: View {
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var viewModel: SettlementScreenModel
-
-    init(rootViewModel: AppRootViewModel, ledgerId: UUID) {
-        _viewModel = StateObject(wrappedValue: rootViewModel.makeSettlementViewModel(ledgerId: ledgerId))
-    }
-
-    var body: some View {
-        NavigationStack {
-            SettlementView(viewModel: viewModel)
-                .navigationTitle(L.settlementTitle.localized)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(L.close.localized, action: dismiss.callAsFunction) }
-                }
-        }
-        .background(Color.appBackground)
-    }
-}
-
-struct SettlementView<Model: SettlementViewModelProtocol>: View {
-    @ObservedObject var viewModel: Model
-    @Environment(\.dismiss) private var dismiss
-    @State private var showClearConfirmation = false
-
-    var body: some View {
-        List {
-            Section(L.settlementCurrentNet.localized) {
-                ForEach(viewModel.netBalances) { balance in
-                    HStack {
-                        Text(balance.userName)
-                        Spacer()
-                        Text(balance.amountDisplay)
-                            .foregroundStyle(balance.isPositive ? Color.appSuccess : Color.appDanger)
-                    }
-                }
-            }
-
-            Section(L.settlementMinTransfers.localized) {
-                if viewModel.transferPlan.isEmpty {
-                    Text(L.settlementAllSettled.localized)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(viewModel.transferPlan) { transfer in
-                        VStack(alignment: .leading) {
-                            Text("\(transfer.fromName) → \(transfer.toName)")
-                            Text(transfer.amountDisplay)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                
-                // 一键清账按钮
-                if !viewModel.transferPlan.isEmpty {
-                    Button(action: { showClearConfirmation = true }) {
-                        HStack {
-                            Label(L.ledgerCardClearBalances.localized, systemImage: "checkmark.circle")
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                            Spacer()
-                        }
-                        .padding()
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.appSuccess.opacity(0.1)))
-                        .foregroundStyle(Color.appSuccess)
-                    }
-                    .buttonStyle(.plain)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(Color.appBackground)
-        .onAppear(perform: viewModel.generatePlan)
-        .alert(L.clearBalancesConfirmTitle.localized, isPresented: $showClearConfirmation) {
-            Button(L.cancel.localized, role: .cancel) { }
-            Button(L.clearBalancesConfirmButton.localized) {
-                viewModel.clearAllBalances()
-                dismiss()
-            }
-        } message: {
-            Text(L.clearBalancesConfirmMessage.localized)
-        }
-    }
-}
-
-struct MemberDetailHost: View {
-    @StateObject private var viewModel: MemberDetailScreenModel
-
-    init(rootViewModel: AppRootViewModel, ledgerId: UUID, member: MemberSummaryViewData) {
-        _viewModel = StateObject(wrappedValue: rootViewModel.makeMemberDetailViewModel(memberId: member.id, ledgerId: ledgerId))
-    }
-
-    var body: some View {
-        MemberDetailView(viewModel: viewModel)
-            .navigationTitle(viewModel.member.name)
-    }
-}
-
-struct MemberDetailView<Model: MemberDetailViewModelProtocol>: View {
-    @ObservedObject var viewModel: Model
-
-    var body: some View {
-        List {
-            Section("分类占比") {
-                ForEach(viewModel.breakdown) { item in
-                    HStack {
-                        Text(item.category.displayName)
-                        Spacer()
-                        Text(String(format: "%.0f%%", item.percentage * 100))
-                    }
-                }
-            }
-
-            Section("时间走势") {
-                ForEach(viewModel.timeline) { point in
-                    HStack {
-                        Text(point.date, style: .date)
-                        Spacer()
-                        Text(AmountFormatter.string(minorUnits: point.amountMinorUnits, currency: .eur, locale: Locale.current))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
         }
     }
 }

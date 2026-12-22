@@ -18,15 +18,26 @@ struct ContentView: View {
     @EnvironmentObject var appState: AppState
     @AppStorage("theme") private var theme = "default"
 
+    @Environment(\.verticalBarEdge) private var verticalBarEdge
+
     private enum RootTab: Hashable { case personal, ledgers, settings }
     @State private var selectedTab: RootTab = .personal
-    @State private var path = NavigationPath()
-    private let switchToLedgersTab: () -> Void
+    private enum HiddenTabEntry: Identifiable {
+        case personal
+        case shared(UUID)
 
-    init(viewModel: AppRootViewModel, personalLedgerRoot: PersonalLedgerRootViewModel, switchToLedgersTab: @escaping () -> Void = {}) {
+        var id: String {
+            switch self {
+            case .personal: return "personal"
+            case .shared(let id): return id.uuidString
+            }
+        }
+    }
+    @State private var hiddenTabEntry: HiddenTabEntry?
+
+    init(viewModel: AppRootViewModel, personalLedgerRoot: PersonalLedgerRootViewModel) {
         self.viewModel = viewModel
         self.personalLedgerRoot = personalLedgerRoot
-        self.switchToLedgersTab = switchToLedgersTab
         _listViewModel = StateObject(wrappedValue: viewModel.makeLedgerListViewModel())
         _friendViewModel = StateObject(wrappedValue: viewModel.makeFriendListViewModel())
         _settingsViewModel = StateObject(wrappedValue: viewModel.makeSettingsViewModel())
@@ -37,6 +48,7 @@ struct ContentView: View {
             if appState.showPersonalLedgerTab {
                 PersonalLedgerNavigator(root: personalLedgerRoot)
                     .environmentObject(viewModel)
+                    .toolbar(systemTabBarVisibility, for: .tabBar)
                     .tabItem { Label(L.tabPersonalLedger.localized, systemImage: "wallet.pass") }
                     .tag(RootTab.personal)
             }
@@ -46,19 +58,24 @@ struct ContentView: View {
                                 listViewModel: listViewModel,
                                 friendViewModel: friendViewModel,
                                 onRequireLedgerTab: { selectedTab = .ledgers })
+                    .toolbar(systemTabBarVisibility, for: .tabBar)
                     .tabItem { Label(L.tabLedgers.localized, systemImage: "list.bullet") }
                     .tag(RootTab.ledgers)
             }
 
             SettingsNavigator(viewModel: settingsViewModel, rootViewModel: viewModel, personalLedgerRoot: personalLedgerRoot)
+                .toolbar(systemTabBarVisibility, for: .tabBar)
                 .tabItem { Label(L.tabSettings.localized, systemImage: "gearshape") }
                 .tag(RootTab.settings)
         }
+        .overlay { sideTabBar }
         .id(theme) // Force full rebuild when theme changes to update all colors
         .onChangeCompat(of: appState.showPersonalLedgerTab) { ensureValidSelectedTab() }
         .onChangeCompat(of: appState.showSharedLedgerTab) { ensureValidSelectedTab() }
-        .onChangeCompat(of: appState.quickActionTarget) {
-            handleGlobalQuickAction()
+        // initial：冷启动时目标可能在这一页建好之前就设好了
+        .onChange(of: appState.quickActionTarget, initial: true) { _, target in
+            // 使用变化时的新值：各页面的处理器会在处理后把 quickActionTarget 置空，执行顺序不确定
+            handleGlobalQuickAction(target)
         }
         .onChangeCompat(of: appState.settingsDeepLink) {
             handleSettingsDeepLinkTabSwitch()
@@ -71,15 +88,66 @@ struct ContentView: View {
                 appState.requestSharedTabLandingActivation()
             }
         }
+        // 要记账的那个标签页被隐藏时，直接在这里弹出表单
+        .sheet(item: $hiddenTabEntry) { entry in
+            switch entry {
+            case .personal:
+                PersonalRecordFormHost(root: personalLedgerRoot, existing: nil) { hiddenTabEntry = nil }
+                    .environmentObject(viewModel)
+            case .shared(let id):
+                ExpenseFormHost(rootViewModel: viewModel, ledgerId: id)
+            }
+        }
         .onAppear {
+            ensureValidSelectedTab()
             handleSettingsDeepLinkTabSwitch()
+            #if DEBUG
+            switch DemoData.tab {
+            case "ledgers": selectedTab = .ledgers
+            case "settings": selectedTab = .settings
+            default: break
+            }
+            #endif
         }
         .tint(Color.appTextPrimary)
         .background(Color.appBackground.ignoresSafeArea())
     }
     
-    private func hideKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    // MARK: - iPhone Duo 侧边标签栏
+
+    /// Duo 上工具栏竖着放在侧边时，系统的竖排标签栏换成 `SideTabBar`；其他情况都用系统的。
+    private var systemTabBarVisibility: Visibility {
+        verticalBarEdge == nil ? .automatic : .hidden
+    }
+
+    @ViewBuilder
+    private var sideTabBar: some View {
+        if let edge = verticalBarEdge {
+            Color.clear
+                .overlay(alignment: edge == .trailing ? .bottomTrailing : .bottomLeading) {
+                    SideTabBar(items: sideTabItems, selection: $selectedTab, edge: edge)
+                        // 和系统竖向栏对齐：离屏幕侧边 24、离底 34
+                        .padding(edge == .trailing ? .trailing : .leading, 24)
+                        .padding(.bottom, 34)
+                }
+                .environment(\.layoutDirection, .leftToRight)
+                .ignoresSafeArea()
+        }
+    }
+
+    private var sideTabItems: [SideTabBar<RootTab>.Item] {
+        var items: [SideTabBar<RootTab>.Item] = []
+        if appState.showPersonalLedgerTab {
+            items.append(.init(tab: .personal, title: L.tabPersonalLedger.localized,
+                               symbol: "wallet.pass", selectedSymbol: "wallet.pass.fill"))
+        }
+        if appState.showSharedLedgerTab {
+            items.append(.init(tab: .ledgers, title: L.tabLedgers.localized,
+                               symbol: "list.bullet", selectedSymbol: "list.bullet"))
+        }
+        items.append(.init(tab: .settings, title: L.tabSettings.localized,
+                           symbol: "gearshape", selectedSymbol: "gearshape.fill"))
+        return items
     }
 
     private func ensureValidSelectedTab() {
@@ -99,9 +167,26 @@ struct ContentView: View {
         }
     }
 
-    private func handleGlobalQuickAction() {
-        guard case .shared = appState.quickActionTarget else { return }
-        selectedTab = .ledgers
+    private func handleGlobalQuickAction(_ target: QuickActionTarget?) {
+        switch target {
+        case .shared(let id):
+            if appState.showSharedLedgerTab {
+                selectedTab = .ledgers
+            } else {
+                appState.quickActionTarget = nil
+                hiddenTabEntry = .shared(id)
+            }
+        case .personal:
+            // 个人账本的记账表单挂在个人账本页上，需要切换过去才能显示
+            if appState.showPersonalLedgerTab {
+                selectedTab = .personal
+            } else {
+                appState.quickActionTarget = nil
+                hiddenTabEntry = .personal
+            }
+        case .none:
+            break
+        }
     }
 
     private func handleSettingsDeepLinkTabSwitch() {
@@ -109,33 +194,10 @@ struct ContentView: View {
             selectedTab = .settings
         }
     }
-
-    // MARK: - App Version Helper
-    private func versionString() -> String {
-        let info = Bundle.main.infoDictionary
-        let version = (info?["CFBundleShortVersionString"] as? String) ?? ""
-        let build = (info?["CFBundleVersion"] as? String) ?? ""
-        return build.isEmpty ? version : "\(version) (\(build))"
-    }
 }
 
 #Preview {
-    let schema = Schema([
-        UserProfile.self,
-        Ledger.self,
-        Membership.self,
-        Expense.self,
-        ExpenseParticipant.self,
-        BalanceSnapshot.self,
-        TransferPlan.self,
-        AuditLog.self,
-        PersonalCategoryDefinition.self,
-        PersonalAccount.self,
-        PersonalTransaction.self,
-        AccountTransfer.self,
-        PersonalRecordTemplate.self,
-        PersonalPreferences.self
-    ])
+    let schema = Schema(AppSchema.allModels)
     let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
     do {
         let container = try ModelContainer(for: schema, configurations: [configuration])

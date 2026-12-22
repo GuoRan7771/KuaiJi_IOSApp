@@ -4,6 +4,8 @@
 
 - `KuaiJi/App/Lifecycle/KuaiJiApp.swift`: App bootstrap, model container setup, app state, and delegates.
 - `KuaiJi/App/Root/ContentView.swift`: Main tab shell only. It wires Personal Ledger, Shared Ledger, and Settings tabs.
+- `KuaiJi/App/Root/SideTabBar.swift`: iPhone Duo side tab bar (tap, press-and-slide, name capsule). Replaces the system tab bar only while the bars are vertical.
+- `KuaiJi/App/Lifecycle/DemoData.swift`: DEBUG-only in-memory sample data for screenshots (`-demoData YES -hasCompletedOnboarding YES -demoTab personal|ledgers|settings`).
 - `KuaiJi/App/Intents/`: App Intents and shortcut bridge.
 
 ## Shared Ledger
@@ -12,7 +14,7 @@
 - `KuaiJi/Features/SharedLedger/Services/`: Shared-ledger persistence, import/export, and quick-add helpers.
 - `KuaiJi/Features/SharedLedger/ViewModels/`: Root view model, screen models, and protocols.
 - `KuaiJi/Features/SharedLedger/Views/`: Navigation, ledger lists, overview, member/expense/settlement entry views, and management sheets.
-- `KuaiJi/Features/SharedLedger/Stats/`: Shared-ledger statistics UI and category presentation.
+- `KuaiJi/Features/SharedLedger/Stats/`: Shared-ledger statistics UI. `SharedLedgerCategoryPresentation.swift` is the only place for category names, icons, and colors.
 
 ## Personal Ledger
 
@@ -20,6 +22,7 @@
 - `KuaiJi/Features/PersonalLedger/Models/`: Personal view data, store input/snapshot types, and presentation helpers.
 - `KuaiJi/Features/PersonalLedger/ViewModels/`: Root and home view models.
 - `KuaiJi/Features/PersonalLedger/Records/`: Record form, all-records view, and related view models.
+  `PersonalEntrySheet` opens the right form for a record or a transfer; use it for every edit entry point.
 - `KuaiJi/Features/PersonalLedger/Accounts/`: Account list/form views and view models.
 - `KuaiJi/Features/PersonalLedger/Templates/`: Template list/form views and view models.
 - `KuaiJi/Features/PersonalLedger/Transfers/`: Transfer form view and view model.
@@ -40,9 +43,15 @@
 ## Shared Infrastructure
 
 - `KuaiJi/Shared/Foundation/`: Small foundation helpers such as logging, parsing, and amount formatting.
+- `KuaiJi/Shared/Foundation/AppSchema.swift`: The full list of SwiftData models. Register new models here only (app, preview, and tests all use it).
+- `KuaiJi/Shared/Foundation/CSVFile.swift`: The only place that writes CSV (quoting, BOM, formula guard, file names).
+- `KuaiJi/Shared/UI/ShareSheet.swift`: Presents the system share sheet for a file.
+- `KuaiJi/Shared/UI/AvatarEmojiPicker.swift`: Avatar emoji list, grid, and full picker (onboarding, profile, friends).
+- `KuaiJi/Shared/UI/View+FormHelpers.swift`: `decimalInput`, `errorAlert`, and `saveToolbar`; use these instead of repeating the code in each form.
 - `KuaiJi/Shared/Localization/`: Locale preference and localization key access.
 - `KuaiJi/Shared/Feedback/`: Haptics and celebration overlay.
 - `KuaiJi/Shared/UI/`: Small app-wide SwiftUI/UIKit helpers such as keyboard dismissal and `onChange` compatibility.
+- `KuaiJi/Shared/UI/Duo/`: iPhone Duo support. `DuoEnvironment` exposes `isFoldable` and `verticalBarEdge`; `FoldableSplitView` / `FoldableDetailRoot` are the two-column layout used by each tab's navigator. Other iPhones and iPad keep the `NavigationStack` path.
 - `KuaiJi/Shared/UI/Styling/`: Theme colors, styles, and color conversion helpers.
 
 ## Resources And Configuration
@@ -52,6 +61,21 @@
 - `KuaiJi/Resources/Localization/`: Localized `InfoPlist.strings` and `Localizable.strings` by `.lproj`.
 - `KuaiJi/Resources/StoreKit/`: StoreKit configuration files for App Store and local testing.
 - `KuaiJi/SupportingFiles/`: Build configuration files such as `Info.plist` and entitlements.
+
+## iPhone Duo Rules
+
+- Do not use `UIScreen.main`; measure the container instead.
+- Side strip on the inner display in landscape, top to bottom: detail-page buttons (system toolbar), list-column buttons (`sideListActions`), tab bar. In other poses the list-column buttons stay in the toolbar above the list.
+- Use `FoldableEditButton` instead of `EditButton`, which is text-only and stays in the top bar.
+- Toolbar buttons need a `Label` (title + symbol) to move into the vertical side bar; text-only items stay in the top bar.
+- The detail column stays visible next to the list, so pages shown there must refresh when the store changes.
+
+## Data Rules
+
+- Never assume a 1:1 exchange rate: `PersonalLedgerStore.exchangeRate(from:to:)` returns nil when unknown, and the user must enter it.
+- Deleting an account deletes its records and transfers but keeps the other account's balance; the UI offers archiving first.
+- A friend who is still a member of a ledger cannot be deleted.
+- The current user is identified by the `currentUserRemoteId` default, not by creation order.
 
 ## Refactor Rules
 

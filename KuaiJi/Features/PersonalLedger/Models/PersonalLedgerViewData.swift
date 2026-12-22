@@ -41,7 +41,6 @@ struct PersonalYearMonth: Hashable, Identifiable, Comparable {
     }
 }
 
-// Removed: PersonalMonthlyTotals (no longer needed after removing totals display in archive)
 
 struct PersonalRecordRowViewData: Identifiable, Hashable {
     enum EntryNature: Hashable {
@@ -156,14 +155,15 @@ struct PersonalRecordFilterState: Equatable {
 }
 
 struct PersonalStatsSeriesPoint: Identifiable, Hashable {
-    var id: UUID = UUID()
+    var id: Date { date }
     var date: Date
     var incomeMinorUnits: Int
     var expenseMinorUnits: Int
 }
 
 struct PersonalStatsCategoryShare: Identifiable, Hashable {
-    var id: UUID = UUID()
+    /// 固定用分类做标识：每次刷新都换新标识会让已经点开的页面被退回
+    var id: String { categoryKey }
     var categoryKey: String
     var amountMinorUnits: Int
     var transactionCount: Int

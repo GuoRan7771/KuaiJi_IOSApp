@@ -20,23 +20,28 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
     @State private var showingClearDataAlert = false
     @State private var showingProfileEdit = false
     @State private var showingGuide = false
-    @State private var navigateToUsageGuide = false
-    @State private var navigateToPersonalAccounts = false
-    @State private var navigateToPersonalCSVExport = false
-    @State private var navigateToTemplates = false
-    @State private var navigateToPersonalCategories = false
     @State private var showingImportPicker = false
     @State private var showingImportConfirmation = false
     @State private var pendingImportURL: URL?
     @State private var showingAlert = false
     @State private var alertTitle = ""
     @State private var alertMessage = ""
-    @State private var showingPersonalExportError = false
     @State private var showingPersonalClearAlert = false
     @State private var showingEraseAbsolutelyAllAlert = false
     @State private var quickActionSelection: QuickActionSelection = .none
     @State private var showingSharedCSVPicker = false
     @State private var showingSupport = false
+    /// 两栏时（iPhone Duo）点开的页面交给外面，在右栏显示；nil 表示推进自己所在的导航栈。
+    var route: Binding<SettingsRoute?>?
+    @State private var pushedRoute: SettingsRoute?
+
+    private func open(_ destination: SettingsRoute) {
+        if let route {
+            route.wrappedValue = destination
+        } else {
+            pushedRoute = destination
+        }
+    }
 
     private enum QuickActionSelection: Hashable, Identifiable {
         case none
@@ -54,7 +59,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
 
     private func selection(from target: QuickActionTarget?) -> QuickActionSelection {
         switch target {
-        case .shared(let id): return .shared(id)
+        case .shared(let id): return rootViewModel.ledgerSummaries.contains { $0.id == id } ? .shared(id) : .none
         case .personal: return .personal
         case .none: return .none
         }
@@ -77,6 +82,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
     var body: some View {
         ScrollViewReader { proxy in
             Form {
+            Group {
             // 个人信息
             Section {
                 if let currentUser = viewModel.getCurrentUser() {
@@ -119,14 +125,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                 Button {
                     openSystemSettings()
                 } label: {
-                    HStack {
-                        Text(L.settingsLanguage.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsLanguage.localized)
                 }
 
                 Picker(selection: $theme) {
@@ -157,7 +156,9 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                     Picker(selection: Binding(get: {
                         switch appState.getSharedLandingPreference() {
                         case .list: return "list"
-                        case .ledger(let id): return id.uuidString
+                        case .ledger(let id):
+                            // 选过的账本已经删了：按「列表」显示
+                            return rootViewModel.ledgerSummaries.contains { $0.id == id } ? id.uuidString : "list"
                         }
                     }, set: { (raw: String) in
                         if raw == "list" {
@@ -219,40 +220,19 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                         Task { await personalSettingsViewModel.save() }
                     }
                 Button {
-                    navigateToPersonalAccounts = true
+                    open(.personalAccounts)
                 } label: {
-                    HStack {
-                        Text(L.personalAccountsManage.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.personalAccountsManage.localized)
                 }
                 Button {
-                    navigateToTemplates = true
+                    open(.templates)
                 } label: {
-                    HStack {
-                        Text(L.personalTemplatesTitle.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.personalTemplatesTitle.localized)
                 }
                 Button {
-                    navigateToPersonalCategories = true
+                    open(.personalCategories)
                 } label: {
-                    HStack {
-                        Text(L.personalCategoriesManage.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.personalCategoriesManage.localized)
                 }
             } header: {
                 Text(L.personalSettingsTitle.localized)
@@ -262,78 +242,36 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                 Button {
                     showingGuide = true
                 } label: {
-                    HStack {
-                        Text(L.settingsGuide.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsGuide.localized)
                 }
                 Button {
-                    navigateToUsageGuide = true
+                    open(.usageGuide)
                 } label: {
-                    HStack {
-                        Text(L.settingsUsageGuide.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsUsageGuide.localized)
                 }
 
                 Button {
                     showingSupport = true
                 } label: {
-                    HStack {
-                        Text(L.settingsSupportMe.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "heart.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.appToggleOn)
-                    }
+                    SettingsRowLabel(title: L.settingsSupportMe.localized, systemImage: "heart.fill", iconColor: Color.appToggleOn)
                 }
 
                 Button {
                     AppReviewManager.requestInAppReview()
                 } label: {
-                    HStack {
-                        Text(L.settingsRateApp.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundStyle(Color.appToggleOn)
-                    }
+                    SettingsRowLabel(title: L.settingsRateApp.localized, systemImage: "star.fill", iconColor: Color.appToggleOn)
                 }
 
                 Button {
                     showingContactSheet = true
                 } label: {
-                    HStack {
-                        Text(L.settingsContactMe.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsContactMe.localized)
                 }
 
                 Button {
                     openPrivacySupport()
                 } label: {
-                    HStack {
-                        Text(L.contactSupport.localized)
-                            .foregroundStyle(Color.appLedgerContentText)
-                        Spacer()
-                        Image(systemName: "arrow.up.right.square")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.contactSupport.localized, systemImage: "arrow.up.right.square")
                 }
 
                 // 版本信息
@@ -351,27 +289,13 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                 Button {
                     exportData()
                 } label: {
-                    HStack {
-                        Text(L.settingsExportData.localized)
-                            .foregroundStyle(Color.appTextPrimary)
-                        Spacer()
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsExportData.localized, titleColor: Color.appTextPrimary, systemImage: "square.and.arrow.up")
                 }
 
                 Button {
                     showingImportPicker = true
                 } label: {
-                    HStack {
-                        Text(L.settingsImportData.localized)
-                            .foregroundStyle(Color.appTextPrimary)
-                        Spacer()
-                        Image(systemName: "square.and.arrow.down")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsImportData.localized, titleColor: Color.appTextPrimary, systemImage: "square.and.arrow.down")
                 }
 
                 Button {
@@ -383,27 +307,13 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                         showingSharedCSVPicker = true
                     }
                 } label: {
-                    HStack {
-                        Text(L.settingsExportSharedCSV.localized)
-                            .foregroundStyle(Color.appTextPrimary)
-                        Spacer()
-                        Image(systemName: "square.and.arrow.up")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.settingsExportSharedCSV.localized, titleColor: Color.appTextPrimary, systemImage: "square.and.arrow.up")
                 }
 
                 Button {
-                    navigateToPersonalCSVExport = true
+                    open(.personalCSVExport)
                 } label: {
-                    HStack {
-                        Text(L.personalExportCSV.localized)
-                            .foregroundStyle(Color.appTextPrimary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundStyle(Color.appSecondaryText)
-                    }
+                    SettingsRowLabel(title: L.personalExportCSV.localized, titleColor: Color.appTextPrimary)
                 }
             } header: {
                 Text(L.settingsDataSection.localized)
@@ -457,23 +367,13 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                 Text(L.eraseAllDataWarning.localized)
                     .appSecondaryTextStyle()
             }
+            }
+            .foldableSidebarRow()
         }
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
-        .navigationDestination(isPresented: $navigateToUsageGuide) {
-            UsageGuideView()
-        }
-        .navigationDestination(isPresented: $navigateToPersonalAccounts) {
-            PersonalAccountsView(root: personalLedgerRoot, viewModel: personalLedgerRoot.makeAccountsViewModel())
-        }
-        .navigationDestination(isPresented: $navigateToPersonalCSVExport) {
-            PersonalCSVExportView(root: personalLedgerRoot, viewModel: personalLedgerRoot.makeCSVExportViewModel())
-        }
-        .navigationDestination(isPresented: $navigateToTemplates) {
-            PersonalRecordTemplatesView(root: personalLedgerRoot, viewModel: personalLedgerRoot.makeTemplatesViewModel())
-        }
-        .navigationDestination(isPresented: $navigateToPersonalCategories) {
-            PersonalCategorySettingsView(viewModel: personalLedgerRoot.makeCategorySettingsViewModel())
+        .navigationDestination(item: $pushedRoute) { route in
+            SettingsDestinationView(route: route, personalLedgerRoot: personalLedgerRoot)
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
@@ -500,6 +400,11 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             if let currentUser = viewModel.getCurrentUser() {
                 ProfileEditView(currentUser: currentUser) { name, emoji, currency in
                     viewModel.updateUserProfile(name: name, emoji: emoji, currency: currency)
+                    // 与启动时的同步一致：个人账本主币种跟随个人资料币种，立即生效
+                    try? personalLedgerRoot.store.updatePreferences { prefs in
+                        prefs.primaryDisplayCurrency = currency
+                    }
+                    personalSettingsViewModel.reloadFromStore()
                 }
             }
         }
@@ -511,7 +416,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openPersonalTemplates)) { _ in
-            navigateToTemplates = true
+            open(.templates)
         }
         .alert(L.settingsConfirmDelete.localized, isPresented: $showingClearDataAlert) {
             Button(L.cancel.localized, role: .cancel) { }
@@ -527,6 +432,8 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             Button(L.cancel.localized, role: .cancel) { }
             Button(L.delete.localized, role: .destructive) {
                 viewModel.eraseAbsolutelyAll()
+                // 个人账本数据已在数据库中删除，丢弃个人账本仍缓存的旧对象
+                try? personalLedgerRoot.store.reloadAfterExternalChange()
             }
         } message: {
             Text(L.eraseAllConfirmMessage.localized)
@@ -540,9 +447,6 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             }
         } message: {
             Text(L.settingsImportConfirmMessage.localized)
-        }
-        .alert(L.personalExportFailed.localized, isPresented: $showingPersonalExportError) {
-            Button(L.ok.localized, action: {})
         }
         .alert(L.personalClearConfirmTitle.localized, isPresented: $showingPersonalClearAlert) {
             Button(L.cancel.localized, role: .cancel) { }
@@ -585,7 +489,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
     private func exportSharedLedgerCSV(for ledger: LedgerSummaryViewData) {
         do {
             let url = try makeSharedLedgerCSV(for: ledger)
-            presentShare(url: url)
+            ShareSheet.present(url: url)
         } catch {
             alertTitle = L.settingsExportError.localized
             alertMessage = error.localizedDescription
@@ -598,79 +502,24 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
             throw SharedCSVExportError.ledgerMissing
         }
 
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-
-        var lines: [String] = ["日期,标题,金额,币种,类别,付款人,参与者,备注"]
-        let sortedExpenses = info.expenses.sorted { $0.date > $1.date }
-        for expense in sortedExpenses {
+        let header = [L.personalFieldDate, L.csvFieldTitle, L.personalFieldAmount, L.personalFieldCurrency,
+                      L.personalFieldCategory, L.csvFieldPayer, L.csvFieldParticipants, L.personalFieldNote].map(\.localized)
+        func name(_ id: UUID) -> String {
+            rootViewModel.member(with: id)?.name ?? L.defaultUnknownMember.localized
+        }
+        let rows = info.expenses.sorted { $0.date > $1.date }.map { expense -> [String] in
             let totalMinor = expense.amountMinorUnits + expense.metadata.tipMinorUnits + expense.metadata.taxMinorUnits
             let amount = SettlementMath.decimal(fromMinorUnits: totalMinor, scale: 2)
-            let payerName = rootViewModel.member(with: expense.payerId)?.name ?? L.defaultUnknownMember.localized
-            let categoryName = expense.category.displayName
-            let dateString = formatter.string(from: expense.date)
-            let participants = expense.participants.map { share -> String in
-                let name = rootViewModel.member(with: share.userId)?.name ?? L.defaultUnknownMember.localized
-                return name
-                    .replacingOccurrences(of: ",", with: " ")
-                    .replacingOccurrences(of: "\n", with: " ")
-            }.joined(separator: ";")
-            let displayTitle = rootViewModel.resolvedTitle(for: expense)
-            let sanitizedTitle = displayTitle
-                .replacingOccurrences(of: ",", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
-            let sanitizedCategory = categoryName
-                .replacingOccurrences(of: ",", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
-            let sanitizedPayer = payerName
-                .replacingOccurrences(of: ",", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
-            let sanitizedNote = expense.note
-                .replacingOccurrences(of: ",", with: " ")
-                .replacingOccurrences(of: "\n", with: " ")
-            lines.append("\(dateString),\(sanitizedTitle),\(amount),\(info.currency.rawValue),\(sanitizedCategory),\(sanitizedPayer),\(participants),\(sanitizedNote)")
+            return [CSVFile.timestamp(expense.date),
+                    CSVFile.userText(rootViewModel.resolvedTitle(for: expense)),
+                    NSDecimalNumber(decimal: amount).stringValue,
+                    info.currency.rawValue,
+                    expense.category.displayName,
+                    CSVFile.userText(name(expense.payerId)),
+                    CSVFile.userText(expense.participants.map { name($0.userId) }.joined(separator: "; ")),
+                    CSVFile.userText(expense.note)]
         }
-
-        let csv = lines.joined(separator: "\n") + "\n"
-        let safeName = ledger.name.isEmpty ? "Ledger" : ledger.name.replacingOccurrences(of: " ", with: "_")
-        let filename = "SharedLedger-\(safeName)-\(UUID().uuidString).csv"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
-        try csv.write(to: url, atomically: true, encoding: .utf8)
-        return url
-    }
-
-    private func exportPersonalCSV() throws -> URL {
-        let records = try personalLedgerRoot.store.records(filter: PersonalRecordFilter())
-        var lines: [String] = ["日期,账户,类型,分类,金额,币种,备注"]
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        for record in records {
-            let dateString = formatter.string(from: record.occurredAt)
-            let typeString: String
-            switch record.kind {
-            case .income: typeString = "Income"
-            case .expense: typeString = "Expense"
-            case .fee: typeString = "Fee"
-            }
-            let account = personalLedgerRoot.store.account(with: record.accountId)
-            let accountName = account?.name ?? ""
-            let note = record.note.replacingOccurrences(of: ",", with: " ")
-            let amount = SettlementMath.decimal(fromMinorUnits: record.amountMinorUnits, scale: 2)
-            let currencyCode = account?.currency.rawValue ?? personalLedgerRoot.store.safePrimaryDisplayCurrency().rawValue
-            lines.append("\(dateString),\(accountName),\(typeString),\(record.categoryKey),\(amount),\(currencyCode),\(note)")
-        }
-        let csv = lines.joined(separator: "\n") + "\n"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("PersonalLedger-\(UUID().uuidString).csv")
-        try csv.write(to: url, atomically: true, encoding: .utf8)
-        return url
-    }
-
-    private func presentShare(url: URL) {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootVC = scene.windows.first?.rootViewController else { return }
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        controller.popoverPresentationController?.sourceView = rootVC.view
-        rootVC.present(controller, animated: true)
+        return try CSVFile.write(rows: [header] + rows, name: "\(ledger.name) \(CSVFile.day(Date()))")
     }
 
     private func clearPersonalData() {
@@ -691,15 +540,7 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
                                                    showPersonal: appState.showPersonalLedgerTab,
                                                    quickAction: appState.getQuickActionTarget())
         if let exportURL = viewModel.exportFullData(personalStore: personalLedgerRoot.store, visibility: visibility) {
-            // 使用 UIActivityViewController 分享文件
-            let activityVC = UIActivityViewController(activityItems: [exportURL], applicationActivities: nil)
-            
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-               let window = windowScene.windows.first,
-               let rootVC = window.rootViewController {
-                activityVC.popoverPresentationController?.sourceView = rootVC.view
-                rootVC.present(activityVC, animated: true)
-            }
+            ShareSheet.present(url: exportURL)
         } else {
             alertTitle = L.settingsExportError.localized
             alertMessage = L.settingsExportErrorMessage.localized
@@ -753,15 +594,30 @@ struct SettingsView<Model: SettingsViewModelProtocol>: View {
         }
     }
 
-    private func binding<Value>(get: @escaping () -> Value, set: @escaping (Value) -> Void) -> Binding<Value> {
-        Binding(get: get, set: set)
-    }
-
     // Local helper for SettingsView scope
     private func versionString() -> String {
         let info = Bundle.main.infoDictionary
         let version = (info?["CFBundleShortVersionString"] as? String) ?? ""
         let build = (info?["CFBundleVersion"] as? String) ?? ""
         return build.isEmpty ? version : "\(version) (\(build))"
+    }
+}
+
+/// 设置里可以点的一行：左边标题，右边图标。
+private struct SettingsRowLabel: View {
+    let title: String
+    var titleColor = Color.appLedgerContentText
+    var systemImage = "chevron.right"
+    var iconColor = Color.appSecondaryText
+
+    var body: some View {
+        HStack {
+            Text(title)
+                .foregroundStyle(titleColor)
+            Spacer()
+            Image(systemName: systemImage)
+                .font(.caption)
+                .foregroundStyle(iconColor)
+        }
     }
 }

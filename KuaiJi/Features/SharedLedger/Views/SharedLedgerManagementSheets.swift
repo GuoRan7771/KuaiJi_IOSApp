@@ -6,169 +6,44 @@
 import SwiftUI
 
 struct AddFriendSheet<Model: FriendListViewModelProtocol>: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: Model
-    @State private var name = ""
-    @State private var selectedCurrency: CurrencyCode = .cny
-    @State private var selectedEmoji = "👤"
-    @State private var showAllEmojis = false
-    
-    // 所有 emoji 选项：黄色表情 + 职位 emoji（与 OnboardingView 一致）
-    private let emojiOptions = [
-        // 基础黄色表情
-        "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊",
-        "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "🥲", "😋", "😛", "😜",
-        "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶",
-        "😏", "😒", "🙄", "😬", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒",
-        "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "😶‍🌫️", "🥴", "😵", "🤯", "🤠", "🥳",
-        "🥸", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺",
-        "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
-        "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
-        // 职位和角色 emoji
-        "👨‍⚕️", "👩‍⚕️", "👨‍🎓", "👩‍🎓", "👨‍🏫", "👩‍🏫", "👨‍⚖️", "👩‍⚖️", "👨‍🌾", "👩‍🌾",
-        "👨‍🍳", "👩‍🍳", "👨‍🔧", "👩‍🔧", "👨‍🏭", "👩‍🏭", "👨‍💼", "👩‍💼", "👨‍🔬", "👩‍🔬",
-        "👨‍💻", "👩‍💻", "👨‍🎤", "👩‍🎤", "👨‍🎨", "👩‍🎨", "👨‍✈️", "👩‍✈️", "👨‍🚀", "👩‍🚀",
-        "👨‍🚒", "👩‍🚒", "👮‍♂️", "👮‍♀️", "🕵️‍♂️", "🕵️‍♀️", "💂‍♂️", "💂‍♀️", "👷‍♂️", "👷‍♀️",
-        "🤴", "👸", "👳‍♂️", "👳‍♀️", "👲", "🧕", "🤵‍♂️", "🤵‍♀️", "👰‍♂️", "👰‍♀️",
-        "🤰", "🤱", "👶", "🧒", "👦", "👧", "🧑", "👨", "👩", "🧓", "👴", "👵",
-        // 超级英雄和幻想角色
-        "🦸‍♂️", "🦸‍♀️", "🦹‍♂️", "🦹‍♀️", "🧙‍♂️", "🧙‍♀️", "🧚‍♂️", "🧚‍♀️", "🧛‍♂️", "🧛‍♀️",
-        "🧜‍♂️", "🧜‍♀️", "🧝‍♂️", "🧝‍♀️", "🧞‍♂️", "🧞‍♀️", "🧟‍♂️", "🧟‍♀️",
-        // 其他常用
-        "👤", "👥", "🫂", "👣"
-    ]
-    
-    // 默认显示的 emoji（前 12 个）
-    private var defaultEmojis: [String] {
-        Array(emojiOptions.prefix(12))
-    }
+    let defaultCurrency: CurrencyCode
 
     var body: some View {
-        NavigationStack {
-        Form {
-                Section(L.friendsInfo.localized) {
-                    TextField(L.friendsName.localized, text: $name)
-                    Picker(L.friendsCurrency.localized, selection: $selectedCurrency) {
-                        ForEach(CurrencyCode.allCases) { currency in
-                            Text(currency.displayLabel).tag(currency)
-                        }
-                    }
-                }
-                
-                Section {
-                    VStack(spacing: 12) {
-                        // 标题和"全部"按钮
-                        HStack {
-                            Text(L.friendsSelectAvatar.localized)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            
-                            Spacer()
-                            
-                            Button {
-                                showAllEmojis = true
-                            } label: {
-                                Text(L.all.localized)
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color.appSelection)
-                            }
-                        }
-                        
-                        // Emoji 选择网格（默认显示前 12 个）
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                            ForEach(defaultEmojis, id: \.self) { emoji in
-                                Button {
-                                    selectedEmoji = emoji
-                                } label: {
-                                    Text(emoji)
-                                        .font(.system(size: 32))
-                                        .frame(width: 50, height: 50)
-                                        .background(
-                                            Circle()
-                                                .fill(selectedEmoji == emoji ? Color.appSelection.opacity(0.2) : Color.secondary.opacity(0.1))
-                                        )
-                                        .overlay(
-                                            Circle()
-                                                .strokeBorder(selectedEmoji == emoji ? Color.appSelection : Color.clear, lineWidth: 2)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 8)
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background(Color.appBackground)
-            .navigationTitle(L.friendsAddTitle.localized)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L.cancel.localized) { dismiss() }
-                    .tint(Color.appTextPrimary)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L.save.localized) {
-                        viewModel.addFriend(named: name, emoji: selectedEmoji, currency: selectedCurrency)
-                        dismiss()
-                    }
-                    .tint(Color.appTextPrimary)
-                    .disabled(name.isEmpty)
-                }
-            }
-            .sheet(isPresented: $showAllEmojis) {
-                AllEmojisSheet(selectedEmoji: $selectedEmoji, emojiOptions: emojiOptions)
-            }
+        FriendFormSheet(title: L.friendsAddTitle.localized, currency: defaultCurrency) { name, emoji, currency in
+            viewModel.addFriend(named: name, emoji: emoji, currency: currency)
         }
     }
 }
 
 struct EditFriendSheet<Model: FriendListViewModelProtocol>: View {
-    @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: Model
     let friend: MemberSummaryViewData
+
+    var body: some View {
+        FriendFormSheet(title: L.friendsEditTitle.localized, name: friend.name,
+                        emoji: friend.avatarEmoji, currency: friend.currency) { name, emoji, currency in
+            viewModel.updateFriend(id: friend.id, name: name, currency: currency, emoji: emoji)
+        }
+    }
+}
+
+private struct FriendFormSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    private let title: String
+    private let onSave: (String, String, CurrencyCode) -> Void
     @State private var name: String
     @State private var selectedCurrency: CurrencyCode
     @State private var selectedEmoji: String
     @State private var showAllEmojis = false
-    
-    // 所有 emoji 选项：黄色表情 + 职位 emoji（与 OnboardingView 一致）
-    private let emojiOptions = [
-        // 基础黄色表情
-        "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊",
-        "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "🥲", "😋", "😛", "😜",
-        "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶",
-        "😏", "😒", "🙄", "😬", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒",
-        "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "😶‍🌫️", "🥴", "😵", "🤯", "🤠", "🥳",
-        "🥸", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺",
-        "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
-        "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
-        // 职位和角色 emoji
-        "👨‍⚕️", "👩‍⚕️", "👨‍🎓", "👩‍🎓", "👨‍🏫", "👩‍🏫", "👨‍⚖️", "👩‍⚖️", "👨‍🌾", "👩‍🌾",
-        "👨‍🍳", "👩‍🍳", "👨‍🔧", "👩‍🔧", "👨‍🏭", "👩‍🏭", "👨‍💼", "👩‍💼", "👨‍🔬", "👩‍🔬",
-        "👨‍💻", "👩‍💻", "👨‍🎤", "👩‍🎤", "👨‍🎨", "👩‍🎨", "👨‍✈️", "👩‍✈️", "👨‍🚀", "👩‍🚀",
-        "👨‍🚒", "👩‍🚒", "👮‍♂️", "👮‍♀️", "🕵️‍♂️", "🕵️‍♀️", "💂‍♂️", "💂‍♀️", "👷‍♂️", "👷‍♀️",
-        "🤴", "👸", "👳‍♂️", "👳‍♀️", "👲", "🧕", "🤵‍♂️", "🤵‍♀️", "👰‍♂️", "👰‍♀️",
-        "🤰", "🤱", "👶", "🧒", "👦", "👧", "🧑", "👨", "👩", "🧓", "👴", "👵",
-        // 超级英雄和幻想角色
-        "🦸‍♂️", "🦸‍♀️", "🦹‍♂️", "🦹‍♀️", "🧙‍♂️", "🧙‍♀️", "🧚‍♂️", "🧚‍♀️", "🧛‍♂️", "🧛‍♀️",
-        "🧜‍♂️", "🧜‍♀️", "🧝‍♂️", "🧝‍♀️", "🧞‍♂️", "🧞‍♀️", "🧟‍♂️", "🧟‍♀️",
-        // 其他常用
-        "👤", "👥", "🫂", "👣"
-    ]
-    
-    // 默认显示的 emoji（前 12 个）
-    private var defaultEmojis: [String] {
-        Array(emojiOptions.prefix(12))
-    }
 
-    init(viewModel: Model, friend: MemberSummaryViewData) {
-        self.viewModel = viewModel
-        self.friend = friend
-        _name = State(initialValue: friend.name)
-        _selectedCurrency = State(initialValue: friend.currency)
-        _selectedEmoji = State(initialValue: friend.avatarEmoji ?? "👤")
+    init(title: String, name: String = "", emoji: String? = nil, currency: CurrencyCode,
+         onSave: @escaping (String, String, CurrencyCode) -> Void) {
+        self.title = title
+        self.onSave = onSave
+        _name = State(initialValue: name)
+        _selectedCurrency = State(initialValue: currency)
+        _selectedEmoji = State(initialValue: emoji ?? "👤")
     }
 
     var body: some View {
@@ -203,33 +78,15 @@ struct EditFriendSheet<Model: FriendListViewModelProtocol>: View {
                         }
                         
                         // Emoji 选择网格（默认显示前 12 个）
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                            ForEach(defaultEmojis, id: \.self) { emoji in
-                                Button {
-                                    selectedEmoji = emoji
-                                } label: {
-                                    Text(emoji)
-                                        .font(.system(size: 32))
-                                        .frame(width: 50, height: 50)
-                                        .background(
-                                            Circle()
-                                                .fill(selectedEmoji == emoji ? Color.appSelection.opacity(0.2) : Color.secondary.opacity(0.1))
-                                        )
-                                        .overlay(
-                                            Circle()
-                                                .strokeBorder(selectedEmoji == emoji ? Color.appSelection : Color.clear, lineWidth: 2)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                        AvatarEmojiGrid(selection: $selectedEmoji)
+                            .buttonStyle(.plain)
                     }
                     .padding(.vertical, 8)
                 }
             }
             .scrollContentBackground(.hidden)
             .background(Color.appBackground)
-            .navigationTitle(L.friendsEditTitle.localized)
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -238,15 +95,15 @@ struct EditFriendSheet<Model: FriendListViewModelProtocol>: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L.save.localized) {
-                        viewModel.updateFriend(id: friend.id, name: name, currency: selectedCurrency, emoji: selectedEmoji)
+                        onSave(name, selectedEmoji, selectedCurrency)
                         dismiss()
                     }
                     .tint(Color.appTextPrimary)
-                    .disabled(name.isEmpty)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .sheet(isPresented: $showAllEmojis) {
-                AllEmojisSheet(selectedEmoji: $selectedEmoji, emojiOptions: emojiOptions)
+                AllEmojisSheet(selectedEmoji: $selectedEmoji)
             }
         }
     }
@@ -256,8 +113,13 @@ struct CreateLedgerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var viewModel: LedgerListScreenModel
     @State private var ledgerName = ""
-    @State private var selectedCurrency: CurrencyCode = .cny
+    @State private var selectedCurrency: CurrencyCode
     @State private var selectedMemberIds: Set<UUID> = []
+
+    init(viewModel: LedgerListScreenModel) {
+        self.viewModel = viewModel
+        _selectedCurrency = State(initialValue: viewModel.currentUser.currency)
+    }
 
     var body: some View {
         NavigationStack {
@@ -288,6 +150,11 @@ struct CreateLedgerSheet: View {
                 }
                 
                 Section(L.createLedgerSelectFriends.localized) {
+                    if viewModel.availableMembers.isEmpty {
+                        // 至少要有一位朋友才能创建，说清楚「创建」为什么是灰的
+                        Text(L.createLedgerNoFriends.localized)
+                            .foregroundStyle(.secondary)
+                    }
                     ForEach(viewModel.availableMembers) { member in
                         Button {
                             if selectedMemberIds.contains(member.id) {
@@ -344,37 +211,7 @@ struct ProfileEditView: View {
     @State private var selectedEmoji: String
     @State private var selectedCurrency: CurrencyCode
     @State private var showAllEmojis = false
-    
-    // 所有 emoji 选项：黄色表情 + 职位 emoji（与 OnboardingView 一致）
-    private let emojiOptions = [
-        // 基础黄色表情
-        "😀", "😃", "😄", "😁", "😆", "😅", "🤣", "😂", "🙂", "🙃", "😉", "😊",
-        "😇", "🥰", "😍", "🤩", "😘", "😗", "😚", "😙", "🥲", "😋", "😛", "😜",
-        "🤪", "😝", "🤑", "🤗", "🤭", "🤫", "🤔", "🤐", "🤨", "😐", "😑", "😶",
-        "😏", "😒", "🙄", "😬", "🤥", "😌", "😔", "😪", "🤤", "😴", "😷", "🤒",
-        "🤕", "🤢", "🤮", "🤧", "🥵", "🥶", "😶‍🌫️", "🥴", "😵", "🤯", "🤠", "🥳",
-        "🥸", "😎", "🤓", "🧐", "😕", "😟", "🙁", "😮", "😯", "😲", "😳", "🥺",
-        "😦", "😧", "😨", "😰", "😥", "😢", "😭", "😱", "😖", "😣", "😞", "😓",
-        "😩", "😫", "🥱", "😤", "😡", "😠", "🤬",
-        // 职位和角色 emoji
-        "👨‍⚕️", "👩‍⚕️", "👨‍🎓", "👩‍🎓", "👨‍🏫", "👩‍🏫", "👨‍⚖️", "👩‍⚖️", "👨‍🌾", "👩‍🌾",
-        "👨‍🍳", "👩‍🍳", "👨‍🔧", "👩‍🔧", "👨‍🏭", "👩‍🏭", "👨‍💼", "👩‍💼", "👨‍🔬", "👩‍🔬",
-        "👨‍💻", "👩‍💻", "👨‍🎤", "👩‍🎤", "👨‍🎨", "👩‍🎨", "👨‍✈️", "👩‍✈️", "👨‍🚀", "👩‍🚀",
-        "👨‍🚒", "👩‍🚒", "👮‍♂️", "👮‍♀️", "🕵️‍♂️", "🕵️‍♀️", "💂‍♂️", "💂‍♀️", "👷‍♂️", "👷‍♀️",
-        "🤴", "👸", "👳‍♂️", "👳‍♀️", "👲", "🧕", "🤵‍♂️", "🤵‍♀️", "👰‍♂️", "👰‍♀️",
-        "🤰", "🤱", "👶", "🧒", "👦", "👧", "🧑", "👨", "👩", "🧓", "👴", "👵",
-        // 超级英雄和幻想角色
-        "🦸‍♂️", "🦸‍♀️", "🦹‍♂️", "🦹‍♀️", "🧙‍♂️", "🧙‍♀️", "🧚‍♂️", "🧚‍♀️", "🧛‍♂️", "🧛‍♀️",
-        "🧜‍♂️", "🧜‍♀️", "🧝‍♂️", "🧝‍♀️", "🧞‍♂️", "🧞‍♀️", "🧟‍♂️", "🧟‍♀️",
-        // 其他常用
-        "👤", "👥", "🫂", "👣"
-    ]
-    
-    // 默认显示的 emoji（前 12 个）
-    private var defaultEmojis: [String] {
-        Array(emojiOptions.prefix(12))
-    }
-    
+
     init(currentUser: UserProfile, onSave: @escaping (String, String, CurrencyCode) -> Void) {
         self.currentUser = currentUser
         self.onSave = onSave
@@ -447,26 +284,8 @@ struct ProfileEditView: View {
                         }
                         
                         // Emoji 选择网格（默认显示前 12 个）
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
-                            ForEach(defaultEmojis, id: \.self) { emoji in
-                                Button {
-                                    selectedEmoji = emoji
-                                } label: {
-                                    Text(emoji)
-                                        .font(.system(size: 32))
-                                        .frame(width: 50, height: 50)
-                                        .background(
-                                            Circle()
-                                                .fill(selectedEmoji == emoji ? Color.appSelection.opacity(0.2) : Color.secondary.opacity(0.1))
-                                        )
-                                        .overlay(
-                                            Circle()
-                                                .strokeBorder(selectedEmoji == emoji ? Color.appSelection : Color.clear, lineWidth: 2)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                        AvatarEmojiGrid(selection: $selectedEmoji)
+                        .buttonStyle(.plain)
                         .padding(.vertical, 8)
                     }
                 } header: {
@@ -489,11 +308,11 @@ struct ProfileEditView: View {
                         onSave(name, selectedEmoji, selectedCurrency)
                         dismiss()
                     }
-                    .disabled(name.isEmpty)
+                    .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .sheet(isPresented: $showAllEmojis) {
-                AllEmojisSheet(selectedEmoji: $selectedEmoji, emojiOptions: emojiOptions)
+                AllEmojisSheet(selectedEmoji: $selectedEmoji)
             }
         }
     }

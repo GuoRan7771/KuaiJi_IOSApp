@@ -39,6 +39,7 @@ struct CelebrationOverlay: View {
     @State private var scale: CGFloat = 0.1
     @State private var opacity: Double = 0
     @State private var rotation: Double = -10
+    @State private var containerHeight: CGFloat = 0
 
     var body: some View {
         Group {
@@ -47,6 +48,7 @@ struct CelebrationOverlay: View {
                     // 1. 背景层
                     Color.black.opacity(0.2)
                         .ignoresSafeArea()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { containerHeight = $0 }
                         .allowsHitTesting(false)
                     
                     // 2. 纸屑层
@@ -69,7 +71,7 @@ struct CelebrationOverlay: View {
                     .shadow(color: .black.opacity(0.15), radius: 20, x: 0, y: 10)
                     
                     // --- 布局位置调整 ---
-                    .offset(y: -UIScreen.main.bounds.height * 0.3)
+                    .offset(y: -containerHeight * 0.3)
                     
                     // 卡片整体进场效果
                     .scaleEffect(scale)
@@ -100,14 +102,23 @@ struct CelebrationOverlay: View {
 
 private struct ConfettiEmitterView: UIViewRepresentable {
     
+    /// 纸屑从视图顶上整条边落下；开合 iPhone Duo、分屏时跟着视图变宽变窄。
+    private final class EmitterHostView: UIView {
+        let emitter = CAEmitterLayer()
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            emitter.emitterPosition = CGPoint(x: bounds.midX, y: -50)
+            emitter.emitterSize = CGSize(width: bounds.width, height: 1)
+        }
+    }
+
     func makeUIView(context: Context) -> UIView {
-        let view = UIView(frame: .zero)
+        let view = EmitterHostView(frame: .zero)
         view.backgroundColor = .clear
         
-        let emitter = CAEmitterLayer()
-        emitter.emitterPosition = CGPoint(x: UIScreen.main.bounds.width / 2, y: -50)
+        let emitter = view.emitter
         emitter.emitterShape = .line
-        emitter.emitterSize = CGSize(width: UIScreen.main.bounds.width, height: 1)
         emitter.beginTime = CACurrentMediaTime()
         
         var cells: [CAEmitterCell] = []

@@ -20,18 +20,12 @@ final class PersonalLedgerRootViewModel: ObservableObject {
             preconditionFailure("Failed to create PersonalLedgerStore: \(error)")
             #else
             // Fallback: attempt to create an in-memory container and store
-            let schema = Schema([
-                PersonalCategoryDefinition.self,
-                PersonalAccount.self,
-                PersonalTransaction.self,
-                AccountTransfer.self,
-                PersonalRecordTemplate.self,
-                PersonalPreferences.self
-            ])
+            let schema = Schema(AppSchema.personalModels)
             let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
             if let container = try? ModelContainer(for: schema, configurations: [configuration]),
                let fallback = try? PersonalLedgerStore(context: container.mainContext, defaultCurrency: defaultCurrency) {
                 self.store = fallback
+                StorageStatus.isTemporary = true
             } else {
                 fatalError("Fatal: cannot initialize PersonalLedgerStore even in fallback: \(error)")
             }

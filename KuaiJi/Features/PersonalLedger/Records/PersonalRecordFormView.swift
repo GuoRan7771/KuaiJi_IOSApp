@@ -49,25 +49,6 @@ private extension SharedLedgerQuickAdd.SplitMode {
     }
 }
 
-extension ExpenseCategory {
-    var localizedName: String {
-        switch self {
-        case .food: return L.categoryFood.localized
-        case .transport: return L.categoryTransport.localized
-        case .accommodation: return L.categoryAccommodation.localized
-        case .entertainment: return L.categoryEntertainment.localized
-        case .utilities: return L.categoryUtilities.localized
-        case .selfImprovement: return L.categorySelfImprovement.localized
-        case .school: return L.categorySchool.localized
-        case .medical: return L.categoryMedical.localized
-        case .clothing: return L.categoryClothing.localized
-        case .investment: return L.categoryInvestment.localized
-        case .social: return L.categorySocial.localized
-        case .other: return L.categoryOther.localized
-        }
-    }
-}
-
 private struct SaveToSharedSheet: View {
     var draft: SharedExpenseDraft
     var ledgers: [SharedLedgerOption]
@@ -75,13 +56,8 @@ private struct SaveToSharedSheet: View {
     var onConfirm: (QuickSplitConfiguration) -> Void
     var onCancel: () -> Void
 
-    private var selectedLedger: SharedLedgerOption? {
-        guard let selectedLedgerId else { return nil }
-        return ledgers.first(where: { $0.id == selectedLedgerId })
-    }
-
     private var currencyMismatch: Bool {
-        guard let ledger = selectedLedger else { return false }
+        guard let ledger = selectedLedgerFrom(options: resolvedLedgers()) else { return false }
         return ledger.currency != draft.currency
     }
 
@@ -242,7 +218,7 @@ private struct SaveToSharedSheet: View {
             HStack {
                 Text(L.personalFieldCategory.localized)
                 Spacer()
-                Text(draft.category.localizedName)
+                Text(draft.category.displayName)
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -305,8 +281,9 @@ private struct SaveToSharedSheet: View {
             }
         }
         if splitOption == .helpPay {
-            if selectedHelpPayPayerId == nil { selectedHelpPayPayerId = members.first?.id }
-            if selectedBeneficiaryId == nil || selectedBeneficiaryId == selectedHelpPayPayerId {
+            // 换了账本后，原来选的人可能不在新账本里
+            if !members.contains(where: { $0.id == selectedHelpPayPayerId }) { selectedHelpPayPayerId = members.first?.id }
+            if !selectableBeneficiaries.contains(where: { $0.id == selectedBeneficiaryId }) {
                 selectedBeneficiaryId = selectableBeneficiaries.first?.id
             }
         }
@@ -340,7 +317,7 @@ private struct SaveToSharedSheet: View {
     }
 
     private var canConfirm: Bool {
-        guard selectedLedgerId != nil, !resolvedLedgers().isEmpty else { return false }
+        guard selectedLedgerId != nil, !resolvedLedgers().isEmpty, !currencyMismatch else { return false }
         return isSplitValid()
     }
 
@@ -414,14 +391,20 @@ struct PersonalRecordFormView: View {
     var body: some View {
         Form {
             Section(header: Text(L.personalFieldType.localized)) {
-                Picker("", selection: $viewModel.kind) {
-                    Text(L.personalTypeExpense.localized).tag(PersonalTransactionKind.expense)
-                    Text(L.personalTypeIncome.localized).tag(PersonalTransactionKind.income)
+                if viewModel.kind == .fee {
+                    // 转账或换汇的手续费，类型不能改
+                    Text(L.personalTypeFee.localized)
+                } else {
+                    Picker("", selection: $viewModel.kind) {
+                        Text(L.personalTypeExpense.localized).tag(PersonalTransactionKind.expense)
+                        Text(L.personalTypeIncome.localized).tag(PersonalTransactionKind.income)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
             }
             Section(header: Text(L.personalFieldAccount.localized)) {
                 Picker(L.personalFieldAccount.localized, selection: Binding(get: { viewModel.accountId }, set: viewModel.selectAccount)) {
+                    if viewModel.accountId == nil { Text("—").tag(nil as UUID?) }
                     ForEach(viewModel.accounts) { account in
                         Text("\(account.name) · \(account.currency.rawValue)").tag(account.remoteId as UUID?)
                     }
@@ -431,11 +414,7 @@ struct PersonalRecordFormView: View {
             Section(header: Text(L.expenseBasicInfo.localized)) {
                 HStack {
                     TextField(L.personalFieldAmount.localized, text: $viewModel.amountText)
-                        .keyboardType(.decimalPad)
-                        .onChange(of: viewModel.amountText) { oldValue, newValue in
-                            let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
-                            if validated != newValue { viewModel.amountText = validated }
-                        }
+                        .decimalInput($viewModel.amountText)
                     Menu {
                         ForEach(viewModel.currencyOptions, id: \.self) { code in
                             Button(action: { viewModel.selectAmountCurrency(code) }) {
@@ -458,34 +437,20 @@ struct PersonalRecordFormView: View {
                 .appListRowSeparatorLeading()
 
                 if viewModel.showFXField {
-                    TextField(L.personalFieldFXRate.localized,
-                              text: $viewModel.fxRateText,
-                              prompt: Text(viewModel.fxRatePlaceholder).foregroundStyle(.secondary))
-                        .keyboardType(.decimalPad)
-                        .onChange(of: viewModel.fxRateText) { oldValue, newValue in
-                            let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 6, locale: .current, oldValue: oldValue)
-                            if validated != newValue { viewModel.fxRateText = validated }
-                        }
-                    HStack(spacing: 8) {
-                        Text(viewModel.fxInfoText)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L.personalTransferInvert.localized) {
-                            viewModel.invertFXRate()
-                        }
-                        .font(.caption)
-                    }
+                    FXRateFields(rateText: $viewModel.fxRateText,
+                                 placeholder: viewModel.fxRatePlaceholder,
+                                 info: viewModel.fxInfoText,
+                                 onInvert: viewModel.invertFXRate)
+                    // 手续费是单独的一笔，只在新建时一起记
+                    if !viewModel.isEditing {
                     TextField(L.personalFieldFee.localized(viewModel.accountCurrencyCode),
                               text: $viewModel.feeText,
                               prompt: Text(viewModel.feePlaceholder).foregroundStyle(.secondary))
-                        .keyboardType(.decimalPad)
-                        .onChange(of: viewModel.feeText) { oldValue, newValue in
-                            let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
-                            if validated != newValue { viewModel.feeText = validated }
-                        }
+                        .decimalInput($viewModel.feeText)
+                    }
                 }
                 // 备注/来源
-                TextField(viewModel.kind == .expense ? L.expensePurpose.localized : "income.source".localized, text: $viewModel.note, axis: .vertical)
+                TextField(viewModel.kind == .expense ? L.expensePurpose.localized : L.incomeSource.localized, text: $viewModel.note, axis: .vertical)
                 // 分类
                 Picker(L.personalFieldCategory.localized, selection: $viewModel.categoryKey) {
                     ForEach(viewModel.categoryOptions, id: \.key) { option in
@@ -565,9 +530,7 @@ struct PersonalRecordFormView: View {
                 }
             }
         }
-        .alert(viewModel.errorMessage ?? "", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { _ in viewModel.errorMessage = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .errorAlert($viewModel.errorMessage)
         .alert(L.personalCategoryMappingTitle.localized, isPresented: $showCategoryMappingAlert) {
             Button(L.ok.localized, role: .cancel) { }
         } message: {
@@ -585,7 +548,9 @@ struct PersonalRecordFormView: View {
     private var canShowSaveAndShareButton: Bool {
         guard appState.showSharedLedgerTab,
               appState.showPersonalLedgerTab,
-              viewModel.kind == .expense else { return false }
+              viewModel.kind == .expense,
+              // 编辑旧记录时再「计入共享」会在共享账本里重复记一笔
+              !viewModel.isEditing else { return false }
         if !appRootViewModel.ledgerSummaries.isEmpty { return true }
         if let manager = appState.dataManager, !manager.allLedgers.isEmpty { return true }
         return false
@@ -652,12 +617,14 @@ struct PersonalRecordFormView: View {
         Task { @MainActor in
             defer { isSharingWithSharedLedger = false }
             do {
-                try shareToSharedLedger(ledgerId: ledgerId, draft: draft, config: configuration)
+                // 先校验共享账本，再保存个人记录，成功后才写入共享账本：
+                // 个人记录保存失败（如未选账户）时不会留下共享账目，用户修正后重试也不会重复记入
+                _ = try validatedSharedTarget(ledgerId: ledgerId, draft: draft)
                 let success = await viewModel.submit()
-                if success {
-                    rememberLastSaveAndShareLedger(ledgerId)
-                    onDone()
-                }
+                guard success else { return }
+                try shareToSharedLedger(ledgerId: ledgerId, draft: draft, config: configuration)
+                rememberLastSaveAndShareLedger(ledgerId)
+                onDone()
             } catch {
                 viewModel.errorMessage = error.localizedDescription
             }
@@ -679,7 +646,7 @@ struct PersonalRecordFormView: View {
     }
 
     @MainActor
-    private func shareToSharedLedger(ledgerId: UUID, draft: SharedExpenseDraft, config: QuickSplitConfiguration) throws {
+    private func validatedSharedTarget(ledgerId: UUID, draft: SharedExpenseDraft) throws -> PersistentDataManager {
         guard let manager = appState.dataManager else {
             throw SaveToSharedError.dataUnavailable
         }
@@ -692,6 +659,12 @@ struct PersonalRecordFormView: View {
         guard manager.currentUser != nil else {
             throw SaveToSharedError.currentUserMissing
         }
+        return manager
+    }
+
+    @MainActor
+    private func shareToSharedLedger(ledgerId: UUID, draft: SharedExpenseDraft, config: QuickSplitConfiguration) throws {
+        let manager = try validatedSharedTarget(ledgerId: ledgerId, draft: draft)
 
         let trimmedNote = draft.note.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmedNote.isEmpty ? L.defaultUntitledExpense.localized : trimmedNote
@@ -740,45 +713,4 @@ private struct QuickSplitConfiguration {
     let splitStrategy: SplitStrategy
     let includePayer: Bool
     let participants: [ExpenseParticipantShare]
-}
-
-private enum SharedExpensePrefillSheet {
-    static func present(rootViewModel: AppRootViewModel, ledgerId: UUID, prefill: SharedExpenseDraft) {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let rootVC = scene.windows.first?.rootViewController else { return }
-        let host = UIHostingController(rootView: SharedExpensePrefillHost(rootViewModel: rootViewModel,
-                                                                          ledgerId: ledgerId,
-                                                                          prefill: prefill))
-        rootVC.present(host, animated: true)
-    }
-}
-
-private struct SharedExpensePrefillHost: View {
-    @Environment(\.dismiss) private var dismiss
-    @ObservedObject private var viewModel: ExpenseFormScreenModel
-    private let prefill: SharedExpenseDraft
-
-    init(rootViewModel: AppRootViewModel, ledgerId: UUID, prefill: SharedExpenseDraft) {
-        _viewModel = ObservedObject(wrappedValue: rootViewModel.makeExpenseFormViewModel(ledgerId: ledgerId))
-        self.prefill = prefill
-    }
-
-    var body: some View {
-        NavigationStack {
-            ExpenseFormView(viewModel: viewModel)
-                .navigationTitle(L.expenseTitle.localized)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(L.close.localized, action: dismiss.callAsFunction) }
-                }
-        }
-        .onAppear {
-            // Prefill shared expense fields from personal draft
-            viewModel.draft.title = prefill.note.isEmpty ? L.defaultUntitledExpense.localized : prefill.note
-            viewModel.draft.amount = prefill.amount
-            viewModel.draft.date = prefill.occurredAt
-            viewModel.draft.note = prefill.note
-            viewModel.draft.category = prefill.category
-            viewModel.regeneratePreview()
-        }
-    }
 }

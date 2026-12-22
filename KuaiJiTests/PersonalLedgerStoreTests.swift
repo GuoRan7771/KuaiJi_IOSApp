@@ -13,18 +13,17 @@ import Testing
 @MainActor
 @Suite("Personal Ledger Store")
 struct PersonalLedgerStoreTests {
-    private func makeStore() throws -> PersonalLedgerStore {
-        let schema = Schema([
-            PersonalCategoryDefinition.self,
-            PersonalAccount.self,
-            PersonalTransaction.self,
-            AccountTransfer.self,
-            PersonalRecordTemplate.self,
-            PersonalPreferences.self
-        ])
+    // 持有容器：ModelContainer 被释放后继续使用其 mainContext 会导致测试进程崩溃
+    private let container: ModelContainer
+
+    init() throws {
+        let schema = Schema(AppSchema.personalModels)
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
-        let container = try ModelContainer(for: schema, configurations: [configuration])
-        return try PersonalLedgerStore(context: container.mainContext, defaultCurrency: .cny)
+        container = try ModelContainer(for: schema, configurations: [configuration])
+    }
+
+    private func makeStore() throws -> PersonalLedgerStore {
+        try PersonalLedgerStore(context: container.mainContext, defaultCurrency: .cny)
     }
 
     @Test("Income and expense adjust balances and monthly totals")

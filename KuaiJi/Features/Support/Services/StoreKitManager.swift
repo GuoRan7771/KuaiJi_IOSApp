@@ -14,10 +14,13 @@ import StoreKitTest
 
 @MainActor
 final class StoreKitManager: ObservableObject {
+    /// 整个 app 共用一个：启动时就开始监听，延后批准的付款（如「请求购买」）才不会漏掉。
+    static let shared = StoreKitManager()
+
+    @Published private(set) var isLoading = false
+    private var updatesTask: Task<Void, Never>?
     @Published var products: [Product] = []
     @Published var purchasing = false
-    @Published var alertTitle: String?
-    @Published var alertMessage: String?
     private var handledTransactionIDs = Set<Transaction.ID>()
     
     private let productIds: Set<String> = [
@@ -51,6 +54,9 @@ final class StoreKitManager: ObservableObject {
     #endif
     
     func load() async {
+        guard products.isEmpty, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
         do {
             #if DEBUG && canImport(StoreKitTest)
             attachLocalTestSessionIfAvailable()
@@ -58,10 +64,7 @@ final class StoreKitManager: ObservableObject {
             products = try await Product.products(for: Array(productIds))
             debugLog("[IAP] loaded products:", products.map { $0.id })
         } catch {
-            alertTitle = L.supportPurchaseTitle.localized
-            alertMessage = "Load products failed: \(error.localizedDescription)"
-            AppDelegate.appState?.iapAlertTitle = alertTitle
-            AppDelegate.appState?.iapAlertMessage = alertMessage
+            // 页面上会显示「加载失败」和重试按钮
             debugLog("[IAP] load error:", error.localizedDescription)
         }
     }
@@ -73,10 +76,7 @@ final class StoreKitManager: ObservableObject {
     
     func buy(_ id: String) async {
         guard let product = products.first(where: { $0.id == id }) else {
-            alertTitle = L.supportPurchaseTitle.localized
-            alertMessage = "Product not loaded: \(id)"
-            AppDelegate.appState?.iapAlertTitle = alertTitle
-            AppDelegate.appState?.iapAlertMessage = alertMessage
+            showAlert(L.supportLoadFailed.localized)
             debugLog("[IAP] buy aborted, product not loaded:", id)
             return
         }
@@ -88,39 +88,32 @@ final class StoreKitManager: ObservableObject {
             switch result {
             case .success(let verification):
                 let tx: Transaction = try verify(verification)
+                handledTransactionIDs.insert(tx.id)
                 await tx.finish()
                 UserDefaults.standard.set(true, forKey: "support.hasSupported")
-                alertTitle = L.supportPurchaseTitle.localized
-                alertMessage = L.supportPurchaseSuccess.localized
-                AppDelegate.appState?.iapAlertTitle = alertTitle
-                AppDelegate.appState?.iapAlertMessage = alertMessage
-                handledTransactionIDs.insert(tx.id)
+                showAlert(L.supportPurchaseSuccess.localized)
                 CelebrationManager.shared.trigger()
                 debugLog("[IAP] purchase success & finished:", product.id)
             case .userCancelled:
-                alertTitle = L.supportPurchaseTitle.localized
-                alertMessage = L.supportPurchaseCancelled.localized
-                AppDelegate.appState?.iapAlertTitle = alertTitle
-                AppDelegate.appState?.iapAlertMessage = alertMessage
+                // 用户自己点的取消，不用再提示
                 debugLog("[IAP] user cancelled:", product.id)
             case .pending:
-                alertTitle = L.supportPurchaseTitle.localized
-                alertMessage = L.supportPurchasePending.localized
-                AppDelegate.appState?.iapAlertTitle = alertTitle
-                AppDelegate.appState?.iapAlertMessage = alertMessage
+                showAlert(L.supportPurchasePending.localized)
                 debugLog("[IAP] pending:", product.id)
             @unknown default:
                 break
             }
         } catch {
-            alertTitle = L.supportPurchaseTitle.localized
-            alertMessage = L.supportPurchaseFailed.localized
-            AppDelegate.appState?.iapAlertTitle = alertTitle
-            AppDelegate.appState?.iapAlertMessage = alertMessage
+            showAlert(L.supportPurchaseFailed.localized)
             debugLog("[IAP] purchase error:", error.localizedDescription)
         }
     }
     
+    private func showAlert(_ message: String) {
+        AppDelegate.appState?.iapAlertTitle = L.supportPurchaseTitle.localized
+        AppDelegate.appState?.iapAlertMessage = message
+    }
+
     private func verify<T>(_ vr: VerificationResult<T>) throws -> T {
         switch vr {
         case .verified(let safe): return safe
@@ -129,7 +122,8 @@ final class StoreKitManager: ObservableObject {
     }
     
     func listenForUpdates() {
-        Task.detached { [weak self] in
+        guard updatesTask == nil else { return }
+        updatesTask = Task.detached { [weak self] in
             for await update in Transaction.updates {
                 guard case .verified(let tx) = update else { continue }
                 guard let shouldHandle = await self?.markShouldHandle(tx) else { await tx.finish(); continue }
@@ -151,10 +145,7 @@ final class StoreKitManager: ObservableObject {
     @MainActor
     private func showSuccessAndCelebrate() {
         UserDefaults.standard.set(true, forKey: "support.hasSupported")
-        alertTitle = L.supportPurchaseTitle.localized
-        alertMessage = L.supportPurchaseSuccess.localized
-        AppDelegate.appState?.iapAlertTitle = alertTitle
-        AppDelegate.appState?.iapAlertMessage = alertMessage
+        showAlert(L.supportPurchaseSuccess.localized)
         CelebrationManager.shared.trigger()
     }
 }

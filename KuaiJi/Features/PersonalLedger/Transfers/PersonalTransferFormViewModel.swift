@@ -29,17 +29,20 @@ final class PersonalTransferFormViewModel: ObservableObject {
     private let store: PersonalLedgerStore
     private let transferId: UUID?
 
-    var accounts: [PersonalAccount] { store.activeAccounts }
+    /// 可选的账户；正在编辑的转账用到已归档的账户时也列出来。
+    var accounts: [PersonalAccount] {
+        store.activeAccounts + store.archivedAccounts.filter { $0.remoteId == fromAccountId || $0.remoteId == toAccountId }
+    }
+    var isEditing: Bool { transferId != nil }
     private var defaultFeeValue: Decimal { store.safeDefaultConversionFee() ?? 0 }
     var fxRatePlaceholder: String {
-        let value: Decimal
-        if let account = currentFromAccount() {
-            value = defaultFXRate(for: account)
-        } else {
-            value = 1
-        }
-        let string = NSDecimalNumber(decimal: value).stringValue
-        return L.personalFXPlaceholder.localized(string)
+        guard let rate = knownRate else { return L.personalFieldFXRate.localized }
+        return L.personalFXPlaceholder.localized(NumberParsing.rateString(from: rate))
+    }
+    /// 转出币种 → 转入币种；不知道时为 nil，必须由用户填写。
+    private var knownRate: Decimal? {
+        guard let from = currentFromAccount(), let to = currentToAccount() else { return nil }
+        return store.exchangeRate(from: from.currency, to: to.currency)
     }
     var feePlaceholder: String {
         let string = NSDecimalNumber(decimal: defaultFeeValue).stringValue
@@ -53,7 +56,9 @@ final class PersonalTransferFormViewModel: ObservableObject {
         let trimmed = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
         let rateText: String
         if let parsed = NumberParsing.parseDecimal(trimmed), parsed > 0 {
-            rateText = NSDecimalNumber(decimal: parsed).stringValue
+            rateText = NumberParsing.rateString(from: parsed)
+        } else if trimmed.isEmpty, let knownRate {
+            rateText = NumberParsing.rateString(from: knownRate)
         } else {
             rateText = "?"
         }
@@ -63,9 +68,31 @@ final class PersonalTransferFormViewModel: ObservableObject {
     init(store: PersonalLedgerStore, transferId: UUID? = nil) {
         self.store = store
         self.transferId = transferId
-        fromAccountId = store.activeAccounts.first?.remoteId
-        toAccountId = store.activeAccounts.dropFirst().first?.remoteId
-        handleAccountChange()
+        if let transferId, let transfer = store.transfer(with: transferId) {
+            // 编辑已有转账：回填原有内容，避免保存时用默认账户和空白金额覆盖原记录
+            fromAccountId = transfer.fromAccountId
+            toAccountId = transfer.toAccountId
+            amountText = NumberParsing.editableString(from: SettlementMath.decimal(fromMinorUnits: transfer.amountFromMinorUnits, scale: 2))
+            note = transfer.note
+            occurredAt = transfer.occurredAt
+            if let side = transfer.feeChargedOn {
+                selectedFeeSide = side
+            }
+            handleAccountChange()
+            if fxRateEditable {
+                fxRateText = NumberParsing.editableString(from: transfer.fxRate)
+            }
+            if let fee = transfer.feeMinorUnits, fee > 0 {
+                feeText = NumberParsing.editableString(from: SettlementMath.decimal(fromMinorUnits: fee, scale: 2))
+            } else if defaultFeeValue > 0 {
+                // 原转账没有手续费：显式填 0，避免保存时套用默认手续费
+                feeText = NumberParsing.editableString(from: 0)
+            }
+        } else {
+            fromAccountId = store.activeAccounts.first?.remoteId
+            toAccountId = store.activeAccounts.dropFirst().first?.remoteId
+            handleAccountChange()
+        }
     }
 
     private func handleAccountChange() {
@@ -76,7 +103,6 @@ final class PersonalTransferFormViewModel: ObservableObject {
         if let toAccount = currentToAccount(), fromAccount.currency == toAccount.currency {
             fxRateEditable = false
             fxRateText = ""
-            feeText = ""
         } else {
             fxRateEditable = true
         }
@@ -84,19 +110,6 @@ final class PersonalTransferFormViewModel: ObservableObject {
 
     private func shouldAllowFXRate() -> Bool {
         fxRateEditable
-    }
-
-    private func defaultFXRate(for account: PersonalAccount) -> Decimal {
-        if account.currency == store.safePrimaryDisplayCurrency() {
-            return 1
-        }
-        if let stored = store.safeFXRate(for: account.currency), stored > 0 {
-            return stored
-        }
-        if let fallback = store.safeDefaultFXRate(), fallback > 0 {
-            return fallback
-        }
-        return 1
     }
 
     private func currentFromAccount() -> PersonalAccount? {
@@ -113,11 +126,13 @@ final class PersonalTransferFormViewModel: ObservableObject {
     func invertFXRate() {
         let trimmed = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = NumberParsing.parseDecimal(trimmed), parsed > 0 else { return }
-        let inverted = 1 / parsed
-        fxRateText = NSDecimalNumber(decimal: inverted).stringValue
+        fxRateText = NumberParsing.rateString(from: 1 / parsed)
     }
 
+    private var hasSaved = false
+
     func submit() async -> Bool {
+        guard !isSaving, !hasSaved else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -130,9 +145,14 @@ final class PersonalTransferFormViewModel: ObservableObject {
             let fxRate: Decimal
             if shouldAllowFXRate() {
                 let trimmed = fxRateText.trimmingCharacters(in: .whitespacesAndNewlines)
-                let baseAccount = currentFromAccount()
-                if trimmed.isEmpty, let account = baseAccount {
-                    fxRate = defaultFXRate(for: account)
+                if trimmed.isEmpty {
+                    guard let from = currentFromAccount(), let to = currentToAccount() else {
+                        throw PersonalLedgerError.accountRequired
+                    }
+                    guard let knownRate else {
+                        throw PersonalLedgerError.exchangeRateRequired(from: from.currency, to: to.currency)
+                    }
+                    fxRate = knownRate
                 } else {
                     guard let parsed = NumberParsing.parseDecimal(trimmed), parsed > 0 else {
                         throw PersonalLedgerError.invalidExchangeRate
@@ -167,6 +187,10 @@ final class PersonalTransferFormViewModel: ObservableObject {
                                               feeCurrency: nil,
                                               feeSide: feeAmount == nil ? nil : selectedFeeSide)
             _ = try store.saveTransfer(input)
+            hasSaved = true
+            if let from = currentFromAccount(), let to = currentToAccount() {
+                try store.rememberExchangeRate(fxRate, from: from.currency, to: to.currency)
+            }
             return true
         } catch {
             errorMessage = error.localizedDescription

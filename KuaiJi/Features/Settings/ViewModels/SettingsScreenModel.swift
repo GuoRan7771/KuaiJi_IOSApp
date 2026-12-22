@@ -9,29 +9,12 @@ import SwiftUI
 
 @MainActor
 final class SettingsScreenModel: ObservableObject, SettingsViewModelProtocol {
-    @Published var uiState: SettingsViewState
     private weak var root: AppRootViewModel?
 
     init(root: AppRootViewModel) {
         self.root = root
-        let storedLocale = LocaleManager.preferredLocaleIdentifier ?? root.dataManager?.currentUser?.localeIdentifier
-        if let locale = storedLocale {
-            self.uiState = SettingsViewState(language: LanguageOption.from(localeIdentifier: locale))
-        } else {
-            self.uiState = SettingsViewState(language: .system)
-        }
     }
 
-    func persist() {
-        guard let root else { return }
-        root.updateSettings(with: uiState)
-        if let explicitLocale = uiState.language.localeIdentifier {
-            LocaleManager.updatePreferredLocale(explicitLocale)
-        } else {
-            LocaleManager.clearPreferredLocale()
-        }
-    }
-    
     func clearAllData() {
         root?.clearAllData()
     }
@@ -104,6 +87,8 @@ final class SettingsScreenModel: ObservableObject, SettingsViewModelProtocol {
         } else {
             let shared = try decoder.decode(ExportData.self, from: jsonData)
             try root?.dataManager?.importSharedData(shared)
+            // 旧版备份只含共享账本，但导入前已清空了个人账本数据，需要刷新个人账本缓存
+            try personalStore.reloadAfterExternalChange()
             if let dataManager = root?.dataManager {
                 root?.setDataManager(dataManager)
             }

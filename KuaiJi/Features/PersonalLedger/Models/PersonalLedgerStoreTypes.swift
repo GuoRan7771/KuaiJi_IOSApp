@@ -36,6 +36,7 @@ enum PersonalLedgerError: LocalizedError {
     case templateNameRequired
     case sameTransferAccount
     case invalidExchangeRate
+    case exchangeRateRequired(from: CurrencyCode, to: CurrencyCode)
     case invalidFeeSide
     case invalidFeeCurrency
 
@@ -54,6 +55,7 @@ enum PersonalLedgerError: LocalizedError {
         case .templateNameRequired: return L.errorTemplateNameRequired.localized
         case .sameTransferAccount: return "Source and target accounts must differ".localized
         case .invalidExchangeRate: return "Exchange rate must be greater than zero".localized
+        case let .exchangeRateRequired(from, to): return L.errorFXRateRequired.localized(from.rawValue, to.rawValue)
         case .invalidFeeSide: return "Fee side is required when fee exists".localized
         case .invalidFeeCurrency: return "Fee currency does not match account".localized
         }
@@ -180,6 +182,8 @@ struct PersonalLedgerSnapshot: Codable {
         var creditLimitMinorUnits: Int?
         var createdAt: Date
         var updatedAt: Date
+        /// 账户排序；旧版本备份没有该字段
+        var sortIndex: Int?
 
         init(from account: PersonalAccount) {
             self.remoteId = account.remoteId
@@ -193,6 +197,7 @@ struct PersonalLedgerSnapshot: Codable {
             self.creditLimitMinorUnits = account.creditLimitMinorUnits
             self.createdAt = account.createdAt
             self.updatedAt = account.updatedAt
+            self.sortIndex = account.sortIndex
         }
     }
 
@@ -494,26 +499,4 @@ struct PersonalRecordFilter {
         self.maximumAmountMinor = maximumAmountMinor
         self.keyword = keyword
     }
-}
-
-struct PersonalStatsRequest {
-    enum Period: CaseIterable {
-        case month
-        case quarter
-        case year
-
-        var calendarComponent: Calendar.Component {
-            switch self {
-            case .month: return .month
-            case .quarter: return .month // handled separately
-            case .year: return .year
-            }
-        }
-    }
-
-    var startDate: Date
-    var endDate: Date
-    var includeFee: Bool
-    var accountIds: Set<UUID>?
-    var currency: CurrencyCode?
 }

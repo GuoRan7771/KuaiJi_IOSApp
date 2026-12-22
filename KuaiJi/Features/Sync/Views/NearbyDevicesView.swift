@@ -10,13 +10,13 @@ import MultipeerConnectivity
 
 struct NearbyDevicesView: View {
     @StateObject private var multipeerManager = MultipeerManager()
+    @StateObject private var syncCoordinator = SyncSessionCoordinator()
     @ObservedObject var rootViewModel: AppRootViewModel
     @Environment(\.dismiss) private var dismiss
     
     @State private var showSyncWarning = false
     @State private var showSyncResult = false
     @State private var syncResultMessage = ""
-    @State private var selectedPeers: Set<MCPeerID> = []
     
     private let suppressWarningKey = "SuppressSyncWarning"
     
@@ -47,7 +47,13 @@ struct NearbyDevicesView: View {
             // 附近的设备
             if multipeerManager.isBrowsing {
                 Section {
-                    if multipeerManager.availablePeers.isEmpty {
+                    if multipeerManager.discoveryFailed {
+                        Label(L.syncDiscoveryFailed.localized, systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appWarning)
+                            .padding(.vertical, 8)
+                    }
+                    if multipeerManager.displayPeers.isEmpty {
                         HStack {
                             ProgressView()
                                 .controlSize(.small)
@@ -57,12 +63,27 @@ struct NearbyDevicesView: View {
                         }
                         .padding(.vertical, 8)
                     } else {
-                        ForEach(multipeerManager.availablePeers, id: \.self) { peer in
+                        ForEach(multipeerManager.displayPeers, id: \.self) { peer in
                             peerRow(peer)
                         }
                     }
                 } header: {
                     Text(L.syncNearbyDevices.localized)
+                } footer: {
+                    Text(L.syncCellularHint.localized)
+                }
+            }
+            
+            // 同步进行中：提示正在等待对方，避免误以为卡住
+            if syncCoordinator.isSyncing {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text(syncCoordinator.progressText ?? "")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 8)
                 }
             }
             
@@ -82,6 +103,8 @@ struct NearbyDevicesView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.appSuccess)
+                    // 同步进行中不能再次发起，避免重复发送打乱收发
+                    .disabled(syncCoordinator.isSyncing)
                 }
             }
         }
@@ -108,13 +131,23 @@ struct NearbyDevicesView: View {
         } message: {
             Text(syncResultMessage)
         }
+        .onReceive(syncCoordinator.$resultMessage.compactMap { $0 }) { message in
+            syncCoordinator.resultMessage = nil
+            multipeerManager.syncStatus = .completed
+            syncResultMessage = message
+            showSyncResult = true
+        }
         .onAppear {
             setupSyncHandler()
+            // 停留在同步页时保持屏幕常亮：锁屏会让系统断开近场连接，导致同步中断
+            UIApplication.shared.isIdleTimerDisabled = true
             // 自动开始搜索设备
             multipeerManager.startAdvertising()
             multipeerManager.startBrowsing()
         }
         .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = false
+            syncCoordinator.reset()
             multipeerManager.stopBrowsing()
             multipeerManager.stopAdvertising()
             multipeerManager.disconnectAll()
@@ -135,7 +168,8 @@ struct NearbyDevicesView: View {
     // 设备行组件
     @ViewBuilder
     private func peerRow(_ peer: MCPeerID) -> some View {
-        let isConnected = multipeerManager.connectedPeers.contains(peer)
+        let state = multipeerManager.connectionState(for: peer)
+        let isConnected = state == .connected
         HStack(spacing: 16) {
             Image(systemName: deviceIcon(for: peer.displayName))
                 .font(.title2)
@@ -148,11 +182,16 @@ struct NearbyDevicesView: View {
                     .font(.subheadline)
                     .fontWeight(.medium)
                 
-                if isConnected {
+                switch state {
+                case .connected:
                     Text(L.syncDeviceConnected.localized)
                         .font(.caption)
                         .foregroundStyle(Color.appSuccess)
-                } else {
+                case .connecting:
+                    Text(L.syncDeviceConnecting.localized)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                case .available:
                     Text(L.syncDeviceAvailable.localized)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -161,17 +200,22 @@ struct NearbyDevicesView: View {
             
             Spacer()
             
-            if isConnected {
+            switch state {
+            case .connected:
                 Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
                     .foregroundStyle(Color.appSuccess)
-                } else {
-                    Button(L.syncConnect.localized) {
-                        multipeerManager.invitePeer(peer)
-                    }
-                    .buttonStyle(.borderedProminent)
+            case .connecting:
+                // 连接进行中不再提供按钮，避免重复邀请打断握手
+                ProgressView()
                     .controlSize(.small)
+            case .available:
+                Button(L.syncConnect.localized) {
+                    multipeerManager.invitePeer(peer)
                 }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
         }
         .padding(.vertical, 4)
     }
@@ -200,122 +244,52 @@ struct NearbyDevicesView: View {
     }
     
     private func setupSyncHandler() {
-        multipeerManager.onDataReceived = { data, peer in
-            handleReceivedData(data, from: peer)
+        let rootViewModel = rootViewModel
+        let manager = multipeerManager
+        let coordinator = syncCoordinator
+        coordinator.attach(SyncSessionCoordinator.Dependencies(
+            makePackage: {
+                guard let dataManager = rootViewModel.dataManager,
+                      let currentUser = dataManager.currentUser else { return nil }
+                return SyncEngine.prepareSyncData(from: dataManager, currentUserId: currentUser.userId)
+            },
+            merge: { package in
+                guard let dataManager = rootViewModel.dataManager,
+                      let currentUser = dataManager.currentUser else { return nil }
+                let result = SyncEngine.mergeSyncData(package, into: dataManager, currentUserId: currentUser.userId)
+                // 刷新视图
+                rootViewModel.loadFromPersistence()
+                return result
+            },
+            // 弱引用 manager：manager 的回调也持有 coordinator，避免互相持有导致页面关闭后无法释放
+            send: { [weak manager] data, peer in
+                guard let manager else { throw CancellationError() }
+                try manager.sendData(data, to: [peer])
+            },
+            supportsCompression: { [weak manager] peer in
+                manager?.supportsCompressedSync(with: peer) ?? false
+            }
+        ))
+        manager.onDataReceived = { [weak coordinator] data, peer in
+            coordinator?.handleIncoming(data, from: peer)
+        }
+        manager.onPeerDisconnected = { [weak coordinator] peer in
+            coordinator?.peerDisconnected(peer)
         }
     }
     
     private func performSync() {
         guard let dataManager = rootViewModel.dataManager,
-              let currentUser = dataManager.currentUser else {
+              dataManager.currentUser != nil else {
             syncResultMessage = L.defaultUnknown.localized
             showSyncResult = true
             return
         }
+        guard !syncCoordinator.isSyncing else { return }
         
         multipeerManager.syncStatus = .syncing(progress: 0.5)
-        
-        // 准备同步数据
-        guard let syncPackage = SyncEngine.prepareSyncData(
-            from: dataManager,
-            currentUserId: currentUser.userId
-        ) else {
-            syncResultMessage = L.syncErrorPreparing.localized
-            showSyncResult = true
-            multipeerManager.syncStatus = .error("Failed to prepare data")
-            return
-        }
-        
-        // 编码数据
-        guard let data = try? JSONEncoder().encode(syncPackage) else {
-            syncResultMessage = L.syncErrorEncoding.localized
-            showSyncResult = true
-            multipeerManager.syncStatus = .error("Encoding failed")
-            return
-        }
-        
-        // 发送给所有连接的设备
-        do {
-            try multipeerManager.sendDataToAll(data)
-            
-            // 注意：接收方会自动回传他们的数据
-            // handleReceivedData 方法会处理接收到的数据
-            
-            multipeerManager.syncStatus = .completed
-            syncResultMessage = L.syncCompleted.localized + "\n" + L.syncWaitingResponse.localized(multipeerManager.connectedPeers.count)
-            // 不立即显示结果，等待接收完成
-        } catch {
-            syncResultMessage = L.syncSendBackError.localized(error.localizedDescription)
-            showSyncResult = true
-            multipeerManager.syncStatus = .error("Send failed")
-        }
-    }
-    
-    private func handleReceivedData(_ data: Data, from peer: MCPeerID) {
-        guard let dataManager = rootViewModel.dataManager,
-              let currentUser = dataManager.currentUser else {
-            return
-        }
-        
-        // 解码数据
-        guard let syncPackage = try? JSONDecoder().decode(SyncPackage.self, from: data) else {
-            syncResultMessage = L.syncErrorInvalidData.localized
-            showSyncResult = true
-            return
-        }
-        
-        // 基于 exchangeId / replyTo 防止 Ping-Pong
-        struct ExchangeGuard {
-            static var seen = Set<UUID>()
-        }
-        // 若我们已经处理过该交换ID，则忽略
-        if ExchangeGuard.seen.contains(syncPackage.exchangeId) {
-            return
-        }
-        ExchangeGuard.seen.insert(syncPackage.exchangeId)
-        
-        // 合并数据
-        let result = SyncEngine.mergeSyncData(
-            syncPackage,
-            into: dataManager,
-            currentUserId: currentUser.userId
-        )
-        
-        // 刷新视图
-        rootViewModel.loadFromPersistence()
-        
-        // 自动回传本地数据（实现双向同步）。若这是对方的回复（replyTo 非空），则不再回传，避免循环。
-        if syncPackage.replyTo == nil, var myData = SyncEngine.prepareSyncData(from: dataManager, currentUserId: currentUser.userId) {
-            // 设置回复链路，避免对方再次回传
-            myData.replyTo = syncPackage.exchangeId
-            guard let encodedData = try? JSONEncoder().encode(myData) else {
-                syncResultMessage = L.syncErrorEncoding.localized
-                showSyncResult = true
-                return
-            }
-            do {
-                try multipeerManager.sendData(encodedData, to: [peer])
-                
-                // 显示完整的双向同步结果
-                syncResultMessage = L.syncBidirectionalComplete.localized + "\n\n" +
-                    L.syncReceivedFrom.localized(syncPackage.senderName) + "\n" +
-                    result.summary + "\n\n" +
-                    L.syncSentBack.localized
-                showSyncResult = true
-                multipeerManager.syncStatus = .completed
-            } catch {
-                // 即使回传失败，也显示接收结果
-                syncResultMessage = L.syncReceivedFrom.localized(syncPackage.senderName) + "\n" +
-                    result.summary + "\n\n" +
-                    L.syncSendBackError.localized(error.localizedDescription)
-                showSyncResult = true
-            }
-        } else {
-            // 显示接收结果
-            syncResultMessage = L.syncReceivedFrom.localized(syncPackage.senderName) + "\n" +
-                result.summary
-            showSyncResult = true
-        }
+        // 发送给所有已连接的设备；对方会自动回传数据，结果由 syncCoordinator 汇总
+        syncCoordinator.startSync(with: multipeerManager.connectedPeers)
     }
 }
 

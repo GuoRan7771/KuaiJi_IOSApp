@@ -12,11 +12,12 @@ import SwiftUI
 struct SupportMeView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("support.hasSupported") private var hasSupported = false
-    @StateObject private var store = StoreKitManager()
+    @ObservedObject private var store = StoreKitManager.shared
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var appState: AppState
 
     var body: some View {
+        NavigationStack {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
@@ -49,7 +50,7 @@ struct SupportMeView: View {
 
                     TipCard(title: L.supportCoffee.localized,
                             emoji: "☕️",
-                            price: store.displayPrice(for: "tip.coffee.099", fallback: "$0.99"),
+                            price: store.displayPrice(for: "tip.coffee.099", fallback: "—"),
                             color: .appTextPrimary,
                             action: {
                                 Task { await store.buy("tip.coffee.099") }
@@ -57,7 +58,7 @@ struct SupportMeView: View {
                             isEnabled: hasCoffee)
                     TipCard(title: L.supportCheesecake.localized,
                             emoji: "🍰",
-                            price: store.displayPrice(for: "tip.bakery.299", fallback: "$2.99"),
+                            price: store.displayPrice(for: "tip.bakery.299", fallback: "—"),
                             color: .appTextPrimary,
                             action: {
                                 Task { await store.buy("tip.bakery.299") }
@@ -65,16 +66,21 @@ struct SupportMeView: View {
                             isEnabled: hasCake)
                     TipCard(title: L.supportSushi.localized,
                             emoji: "🍱",
-                            price: store.displayPrice(for: "tip.sushi.999", fallback: "$9.99"),
+                            price: store.displayPrice(for: "tip.sushi.999", fallback: "—"),
                             color: .appTextPrimary,
                             action: {
                                 Task { await store.buy("tip.sushi.999") }
                             },
                             isEnabled: hasSushi)
                     if store.products.isEmpty {
-                        Text("Loading prices…")
-                            .font(.system(size: 12, weight: .regular, design: .rounded))
-                            .foregroundStyle(Color.appSecondaryText)
+                        if store.isLoading {
+                            ProgressView()
+                        } else {
+                            Text(L.supportLoadFailed.localized)
+                                .font(.system(size: 12, weight: .regular, design: .rounded))
+                                .foregroundStyle(Color.appSecondaryText)
+                            Button(L.supportRetry.localized) { Task { await store.load() } }
+                        }
                     }
                 }
                 .padding(.horizontal)
@@ -100,24 +106,23 @@ struct SupportMeView: View {
                     LinearGradient(colors: [Color.appSurfaceAlt, Color.appBackground], startPoint: .top, endPoint: .bottom)
                 }
             }
+            .ignoresSafeArea()
         )
-        .ignoresSafeArea()
         .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(L.close.localized) { dismiss() }
+                    .tint(Color.appTextPrimary)
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 if store.purchasing { ProgressView().controlSize(.small) }
             }
         }
-        .onAppear {
-            Task { await store.load(); store.listenForUpdates() }
-            appState.isSupportSheetVisible = true
-        }
-        .task {
-            await store.load()
-            store.listenForUpdates()
-        }
+        .onAppear { appState.isSupportSheetVisible = true }
+        .task { await store.load() }
         .onDisappear { appState.isSupportSheetVisible = false }
         .alert(isPresented: Binding(get: { (appState.iapAlertMessage?.isEmpty == false) && appState.isSupportSheetVisible }, set: { _ in appState.iapAlertTitle = nil; appState.iapAlertMessage = nil })) {
             Alert(title: Text(appState.iapAlertTitle ?? L.supportPurchaseTitle.localized), message: Text(appState.iapAlertMessage ?? ""), dismissButton: .default(Text(L.ok.localized)))
+        }
         }
     }
 }

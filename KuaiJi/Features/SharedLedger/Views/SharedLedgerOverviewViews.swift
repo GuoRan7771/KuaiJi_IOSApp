@@ -10,8 +10,6 @@ struct LedgerOverviewHost: View {
     let summary: LedgerSummaryViewData
     @StateObject private var viewModel: LedgerOverviewScreenModel
     @State private var showExpenseForm = false
-    @State private var showSettlement = false
-    @State private var showRecords = false
 
     init(rootViewModel: AppRootViewModel, summary: LedgerSummaryViewData) {
         self.rootViewModel = rootViewModel
@@ -21,10 +19,7 @@ struct LedgerOverviewHost: View {
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
-            LedgerOverviewView(viewModel: viewModel,
-                               onAddExpense: { showExpenseForm = true },
-                               onOpenSettlement: { showSettlement = true },
-                               onShowRecords: { showRecords = true })
+            LedgerOverviewView(viewModel: viewModel)
             FloatingActionButton(systemImage: "plus") { showExpenseForm = true }
                 .accessibilityLabel(L.ledgerAddExpense.localized)
                 .padding(.trailing, 24)
@@ -35,32 +30,20 @@ struct LedgerOverviewHost: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 NavigationLink {
-                    SharedLedgerStatsView(viewModel: SharedLedgerStatsViewModel(ledgerId: summary.id, ledgerName: viewModel.ledger.name, currency: viewModel.ledger.currency, records: viewModel.records))
+                    SharedLedgerStatsView(overview: viewModel)
                 } label: {
-                    Image(systemName: "chart.pie")
+                    Label(L.personalStatsTitle.localized, systemImage: "chart.pie")
                 }
             }
         }
         .sheet(isPresented: $showExpenseForm) {
             ExpenseFormHost(rootViewModel: rootViewModel, ledgerId: summary.id)
         }
-        .sheet(isPresented: $showSettlement) {
-            SettlementHost(rootViewModel: rootViewModel, ledgerId: summary.id)
-        }
-        .sheet(isPresented: $showRecords) {
-            RecordsSheet(viewModel: viewModel)
-        }
-        .navigationDestination(for: MemberSummaryViewData.self) { member in
-            MemberDetailHost(rootViewModel: rootViewModel, ledgerId: summary.id, member: member)
-        }
     }
 }
 
 struct LedgerOverviewView<Model: LedgerOverviewViewModelProtocol>: View {
     @ObservedObject var viewModel: Model
-    var onAddExpense: () -> Void
-    var onOpenSettlement: () -> Void
-    var onShowRecords: () -> Void
     
     @State private var showAllMembers = false
     @State private var showAllRecords = false
@@ -359,36 +342,7 @@ struct RecordsSheet<Model: LedgerOverviewViewModelProtocol>: View {
                                          description: Text(L.recordsEmptyDesc.localized))
                 } else {
                     ForEach(viewModel.records) { record in
-        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(record.title)
-                .font(.headline)
-                                    Text("\(record.payerName) · \(record.splitModeDisplay)")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 4) {
-                                    Text(record.amountDisplay)
-                                        .font(.headline)
-                                        .foregroundStyle(Color.appSelection)
-                                    Text(record.date, style: .date)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            
-                            HStack(spacing: 8) {
-                                Image(systemName: categoryIcon(for: record.category))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Text(record.category.displayName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.vertical, 4)
+                        LedgerRecordRow(record: record)
                     }
                     .onDelete { offsets in
                         viewModel.deleteExpense(at: offsets)
@@ -406,23 +360,5 @@ struct RecordsSheet<Model: LedgerOverviewViewModelProtocol>: View {
             }
         }
     }
-    
-    private func categoryIcon(for category: ExpenseCategory) -> String {
-        switch category {
-        case .food: return "fork.knife"
-        case .transport: return "car.fill"
-        case .accommodation: return "bed.double.fill"
-        case .entertainment: return "theatermasks.fill"
-        case .utilities: return "lightbulb.fill"
-        case .selfImprovement: return "brain.head.profile"
-        case .school: return "graduationcap.fill"
-        case .medical: return "cross.case.fill"
-        case .clothing: return "tshirt.fill"
-        case .investment: return "chart.line.uptrend.xyaxis"
-        case .social: return "person.2.fill"
-        case .other: return "ellipsis.circle.fill"
-        }
-    }
 }
 
-// MARK: - Friend Management Sheets

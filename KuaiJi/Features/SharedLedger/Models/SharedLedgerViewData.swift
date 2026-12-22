@@ -31,7 +31,6 @@ struct LedgerDetailViewData: Hashable {
     var name: String
     var currency: CurrencyCode
     var totalSpentDisplay: String
-    var filterSummary: String
 }
 
 struct LedgerRecordViewData: Identifiable, Hashable {
@@ -45,6 +44,8 @@ struct LedgerRecordViewData: Identifiable, Hashable {
     var category: ExpenseCategory
     var payerName: String
     var splitModeDisplay: String
+    /// 是否为一键清账生成的转账记录
+    var isSettlement: Bool = false
 }
 
 struct NetBalanceViewData: Identifiable, Hashable {
@@ -62,12 +63,6 @@ struct LedgerFilterState: Hashable {
     var categories: Set<ExpenseCategory>
     var memberIds: Set<UUID>
 
-    private static let dateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        return formatter
-    }()
-
     init(fromDate: Date? = nil, toDate: Date? = nil, categories: Set<ExpenseCategory> = [], memberIds: Set<UUID> = []) {
         self.fromDate = fromDate
         self.toDate = toDate
@@ -77,19 +72,6 @@ struct LedgerFilterState: Hashable {
 
     var isEmpty: Bool {
         fromDate == nil && toDate == nil && categories.isEmpty && memberIds.isEmpty
-    }
-
-    var summaryDescription: String {
-        var components: [String] = []
-        if let fromDate { components.append("从 \(formatted(date: fromDate))") }
-        if let toDate { components.append("到 \(formatted(date: toDate))") }
-        if !categories.isEmpty { components.append("分类: \(categories.map { $0.rawValue }.joined(separator: ", "))") }
-        if !memberIds.isEmpty { components.append("成员筛选 x\(memberIds.count)") }
-        return components.isEmpty ? "" : components.joined(separator: " • ")
-    }
-
-    private func formatted(date: Date) -> String {
-        Self.dateFormatter.string(from: date)
     }
 }
 
@@ -137,19 +119,6 @@ extension SplitStrategy {
             return L.splitModeHelpPay.localized
         }
     }
-}
-
-struct CategoryBreakdown: Identifiable, Hashable {
-    var id: UUID = UUID()
-    var category: ExpenseCategory
-    var totalMinorUnits: Int
-    var percentage: Double
-}
-
-struct TimeSeriesPoint: Identifiable, Hashable {
-    var id: UUID = UUID()
-    var date: Date
-    var amountMinorUnits: Int
 }
 
 struct ExpenseDraftViewData: Hashable {
@@ -203,44 +172,4 @@ struct TransferRecordViewData: Identifiable, Hashable {
     var fromName: String
     var toName: String
     var amountDisplay: String
-}
-
-enum LanguageOption: String, CaseIterable, Identifiable {
-    case system
-    case zh
-    case en
-    case fr
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .system: return L.languageSystem.localized
-        case .zh: return L.languageChinese.localized
-        case .en: return L.languageEnglish.localized
-        case .fr: return L.languageFrench.localized
-        }
-    }
-
-    var localeIdentifier: String? {
-        switch self {
-        case .system: return nil
-        case .zh: return "zh_CN"
-        case .en: return "en_US"
-        case .fr: return "fr_FR"
-        }
-    }
-
-    static func from(localeIdentifier: String) -> LanguageOption {
-        switch localeIdentifier {
-        case "zh_CN": return .zh
-        case "en_US": return .en
-        case "fr_FR": return .fr
-        default: return .system
-        }
-    }
-}
-
-struct SettingsViewState: Hashable {
-    var language: LanguageOption
 }

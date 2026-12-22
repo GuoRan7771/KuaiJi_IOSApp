@@ -29,8 +29,6 @@ final class PersonalStatsViewModel: ObservableObject {
     @Published private(set) var expenseGrowth: PersonalStatsGrowthMetrics?
     @Published private(set) var incomeGrowth: PersonalStatsGrowthMetrics?
     // Deprecated: kept for compatibility
-    @Published private(set) var expenseGrowthRate: Double?
-    @Published private(set) var incomeGrowthRate: Double?
     @Published private(set) var availableCurrencies: [CurrencyCode] = []
     @Published var lastError: String?
 
@@ -39,13 +37,15 @@ final class PersonalStatsViewModel: ObservableObject {
     init(store: PersonalLedgerStore) {
         self.store = store
         self.selectedCurrency = store.safePrimaryDisplayCurrency()
+        // 和设置里的「手续费计入统计」一致
+        self.includeFees = store.safeCountFeeInStats()
         Task { await refresh() }
     }
 
     func makeCategoryRecordsViewModel(for categoryKey: String, focus: PersonalStatsCategoryFocus) -> PersonalStatsCategoryRecordsViewModel {
         PersonalStatsCategoryRecordsViewModel(store: store,
                                               categoryKey: categoryKey,
-                                              categoryName: categoryName(for: categoryKey),
+                                              categoryName: categoryName(for: categoryKey, focus: focus),
                                               focus: focus,
                                               period: period,
                                               anchorDate: anchorDate,
@@ -57,8 +57,8 @@ final class PersonalStatsViewModel: ObservableObject {
     func refresh() async {
         do {
             let range = Self.dateRange(for: period, anchorDate: anchorDate)
-            // refresh available currencies from active accounts
-            let currencies = Array(Set(store.activeAccounts.map { $0.currency })).sorted { $0.rawValue < $1.rawValue }
+            // 归档账户的历史记录仍计入统计，它们的货币也要能选
+            let currencies = Array(Set((store.activeAccounts + store.archivedAccounts).map { $0.currency })).sorted { $0.rawValue < $1.rawValue }
             availableCurrencies = currencies.isEmpty ? [store.safePrimaryDisplayCurrency()] : currencies
             if !availableCurrencies.contains(selectedCurrency) {
                 selectedCurrency = availableCurrencies.first ?? store.safePrimaryDisplayCurrency()
@@ -166,8 +166,6 @@ final class PersonalStatsViewModel: ObservableObject {
 
             expenseGrowth = Self.growthMetrics(current: currentExpense, previous: prevExpense)
             incomeGrowth = Self.growthMetrics(current: currentIncome, previous: prevIncome)
-            expenseGrowthRate = expenseGrowth?.rate
-            incomeGrowthRate = incomeGrowth?.rate
         } catch {
             lastError = error.localizedDescription
         }
@@ -221,16 +219,20 @@ final class PersonalStatsViewModel: ObservableObject {
         return PersonalStatsGrowthMetrics(current: current, previous: previous, delta: delta, rate: rate)
     }
 
-    func categoryName(for key: String) -> String {
-        store.categoryName(for: key)
+    private func option(for key: String, focus: PersonalStatsCategoryFocus) -> PersonalCategoryOption? {
+        store.categoryOption(for: key, kind: focus == .income ? .income : .expense)
     }
 
-    func categoryColor(for key: String) -> Color {
-        store.categoryColor(for: key)
+    func categoryName(for key: String, focus: PersonalStatsCategoryFocus) -> String {
+        option(for: key, focus: focus)?.localizedName ?? store.categoryName(for: key)
     }
 
-    func categoryIcon(for key: String) -> String {
-        store.categoryIcon(for: key)
+    func categoryColor(for key: String, focus: PersonalStatsCategoryFocus) -> Color {
+        option(for: key, focus: focus)?.color ?? store.categoryColor(for: key)
+    }
+
+    func categoryIcon(for key: String, focus: PersonalStatsCategoryFocus) -> String {
+        option(for: key, focus: focus)?.systemImage ?? store.categoryIcon(for: key)
     }
 }
 
@@ -294,7 +296,7 @@ final class PersonalStatsCategoryRecordsViewModel: ObservableObject {
                 return account.currency == selectedCurrency
             }
             records = filtered
-                .compactMap { mapTransaction($0) }
+                .compactMap { store.row(for: $0) }
                 .sorted { lhs, rhs in
                     if lhs.occurredAt == rhs.occurredAt { return lhs.createdAt > rhs.createdAt }
                     return lhs.occurredAt > rhs.occurredAt
@@ -303,26 +305,5 @@ final class PersonalStatsCategoryRecordsViewModel: ObservableObject {
             lastError = error.localizedDescription
             records = []
         }
-    }
-
-    private func mapTransaction(_ transaction: PersonalTransaction) -> PersonalRecordRowViewData? {
-        guard let account = store.account(with: transaction.accountId) else {
-            return nil
-        }
-        let category = store.categoryOption(for: transaction.categoryKey)
-        return PersonalRecordRowViewData(id: transaction.remoteId,
-                                         categoryKey: transaction.categoryKey,
-                                         categoryName: category?.localizedName ?? store.categoryName(for: transaction.categoryKey),
-                                         categoryColorHex: store.categoryColor(for: transaction.categoryKey).toHexRGB(),
-                                         systemImage: category?.systemImage ?? store.categoryIcon(for: transaction.categoryKey),
-                                         note: transaction.note,
-                                         amountMinorUnits: transaction.amountMinorUnits,
-                                         currency: account.currency,
-                                         occurredAt: transaction.occurredAt,
-                                         createdAt: transaction.createdAt,
-                                         accountName: account.name,
-                                         accountId: account.remoteId,
-                                         entryNature: .transaction(transaction.kind),
-                                         transferDescription: nil)
     }
 }

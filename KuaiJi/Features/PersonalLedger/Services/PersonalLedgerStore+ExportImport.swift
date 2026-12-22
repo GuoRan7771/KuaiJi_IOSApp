@@ -30,15 +30,28 @@ extension PersonalLedgerStore {
         for account in accounts {
             context.delete(account)
         }
-        preferences.lastUsedAccountId = nil
-        preferences.lastUsedCategoryKey = nil
-        preferences.fxRates = [:]
-        preferences.systemCategoryColors = [:]
-        preferences.hiddenSystemCategoryKeys = []
+        // 偏好对象可能已被共享账本侧的清理（导入/抹掉全部）删除，先取回有效对象再修改
+        let prefs = getPreferences()
+        prefs.lastUsedAccountId = nil
+        prefs.lastUsedCategoryKey = nil
+        prefs.defaultFeeCategoryKey = nil
+        prefs.fxRates = [:]
+        prefs.systemCategoryColors = [:]
+        prefs.hiddenSystemCategoryKeys = []
         try context.save()
         try refreshCustomCategories()
         try refreshAccounts()
         try refreshTemplates()
+    }
+
+    /// 个人账本数据被外部直接删除（如抹掉全部数据、导入旧版共享备份）后调用，
+    /// 丢弃已失效的缓存对象并重新加载。
+    func reloadAfterExternalChange() throws {
+        _ = getPreferences()
+        try refreshCustomCategories()
+        try refreshAccounts()
+        try refreshTemplates()
+        objectWillChange.send()
     }
 
     // MARK: - Export / Import Snapshot
@@ -65,7 +78,7 @@ extension PersonalLedgerStore {
         let categories = try context.fetch(categoryDescriptor)
 
         let snapshot = PersonalLedgerSnapshot(
-            preferences: .init(from: preferences),
+            preferences: .init(from: getPreferences()),
             accounts: accounts.map(PersonalLedgerSnapshot.Account.init(from:)),
             transactions: transactions.map(PersonalLedgerSnapshot.Transaction.init(from:)),
             transfers: transfers.map(PersonalLedgerSnapshot.Transfer.init(from:)),
@@ -107,7 +120,8 @@ extension PersonalLedgerStore {
                 status: account.status,
                 creditLimitMinorUnits: account.creditLimitMinorUnits,
                 createdAt: account.createdAt,
-                updatedAt: account.updatedAt
+                updatedAt: account.updatedAt,
+                sortIndex: account.sortIndex ?? 0
             )
             context.insert(model)
         }

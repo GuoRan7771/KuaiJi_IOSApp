@@ -142,7 +142,9 @@ struct WelcomeGuideView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(height: 500)
+                // 屏幕矮（iPhone Duo）时让出高度，不把按钮挤出屏幕
+                .frame(minHeight: 0, maxHeight: 500)
+                .layoutPriority(1)
                 
                 Spacer()
                 
@@ -245,13 +247,21 @@ struct GuidePageView: View {
     @State private var emojiScale: CGFloat = 0.5
     @State private var textOpacity: Double = 0
     @State private var slideOffset: CGFloat = 50
-    @State private var animationProgress: CGFloat = 0
     @State private var rotationAngle: Double = 0
     @State private var bounceOffset: CGFloat = 0
     @State private var pulseScale: CGFloat = 1.0
-    
+    @State private var size = CGSize(width: 0, height: 500)
+
+    /// 页面矮：插图缩小；又矮又宽（iPhone Duo 内屏横拿）时插图和文字左右排，半折时也不压在折痕上。
+    private var isShort: Bool { size.height < 480 }
+    private var isSideBySide: Bool { isShort && size.width >= 600 }
+    private var emojiAreaSide: CGFloat { isShort && !isSideBySide ? 120 : 200 }
+    private var arrangement: AnyLayout {
+        isSideBySide ? AnyLayout(HStackLayout(spacing: 40)) : AnyLayout(VStackLayout(spacing: isShort ? 12 : 32))
+    }
+
     var body: some View {
-        VStack(spacing: 32) {
+        arrangement {
             // Emoji 图标容器
             ZStack {
                 // 背景光晕效果
@@ -280,6 +290,9 @@ struct GuidePageView: View {
                     .offset(y: bounceOffset)
                     .shadow(color: page.accentColor.opacity(0.4), radius: 20, x: 0, y: 10)
             }
+            .scaleEffect(emojiAreaSide / 200)
+            .frame(width: emojiAreaSide, height: emojiAreaSide)
+            .frame(maxWidth: isSideBySide ? .infinity : nil)
             
             VStack(spacing: 20) {
                 // 标题
@@ -312,7 +325,10 @@ struct GuidePageView: View {
                         .transition(.scale.combined(with: .opacity))
                 }
             }
+            .frame(maxWidth: isSideBySide ? .infinity : nil)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onChange(of: isActive) { _, newValue in
             if newValue {
                 startEnterAnimation()

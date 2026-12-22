@@ -35,6 +35,8 @@ final class PersonalCSVExportViewModel: ObservableObject {
     @Published private(set) var records: [PersonalRecordRowViewData] = []
     @Published var sortMode: PersonalAllRecordsViewModel.SortMode = .occurredAt { didSet { Task { await refresh() } } }
 
+    @Published var lastError: String?
+
     private let store: PersonalLedgerStore
     private let calendar = Calendar.current
 
@@ -43,14 +45,16 @@ final class PersonalCSVExportViewModel: ObservableObject {
         Task { await refresh() }
     }
 
-    var availableAccounts: [PersonalAccount] { store.activeAccounts }
-    var availableCurrencies: [CurrencyCode] { Array(Set(store.activeAccounts.map { $0.currency })).sorted { $0.rawValue < $1.rawValue } }
+    /// 归档账户的历史记录也能导出。
+    var availableAccounts: [PersonalAccount] { store.activeAccounts + store.archivedAccounts }
+    var availableCurrencies: [CurrencyCode] { Array(Set(availableAccounts.map { $0.currency })).sorted { $0.rawValue < $1.rawValue } }
 
     func effectiveDateRange() -> ClosedRange<Date> {
         switch periodMode {
         case .range:
-            let start = calendar.startOfDay(for: fromDate)
-            let endDay = calendar.startOfDay(for: toDate)
+            // 起止日期选反了就对调，直接用会闪退
+            let start = calendar.startOfDay(for: min(fromDate, toDate))
+            let endDay = calendar.startOfDay(for: max(fromDate, toDate))
             let end = calendar.date(byAdding: .day, value: 1, to: endDay) ?? endDay
             return start...end
         case .month:
@@ -72,103 +76,38 @@ final class PersonalCSVExportViewModel: ObservableObject {
 
     func refresh() async {
         do {
-            let range = effectiveDateRange()
-            let filter = PersonalRecordFilter(dateRange: range,
-                                              kinds: [.income, .expense, .fee],
-                                              accountIds: selectedAccountIds.isEmpty ? nil : selectedAccountIds,
-                                              categoryKeys: nil,
-                                              minimumAmountMinor: nil,
-                                              maximumAmountMinor: nil,
-                                              keyword: nil)
-            var combined = try store.records(filter: filter).compactMap { mapTransaction($0) }
-            let transfers = try store.transfers(in: range).compactMap { mapTransfer($0) }
-            combined.append(contentsOf: transfers)
-            if !selectedCurrencies.isEmpty {
-                combined = combined.filter { selectedCurrencies.contains($0.currency) }
-            }
-            records = sort(records: combined)
+            try reload()
         } catch {
             records = []
+            lastError = error.localizedDescription
         }
+    }
+
+    private func reload() throws {
+        let range = effectiveDateRange()
+        let filter = PersonalRecordFilter(dateRange: range,
+                                          kinds: [.income, .expense, .fee],
+                                          accountIds: selectedAccountIds.isEmpty ? nil : selectedAccountIds,
+                                          categoryKeys: nil,
+                                          minimumAmountMinor: nil,
+                                          maximumAmountMinor: nil,
+                                          keyword: nil)
+        var combined = try store.records(filter: filter).compactMap { store.row(for: $0) }
+        let transfers = try store.transfers(in: range).compactMap { store.row(for: $0) }
+        combined.append(contentsOf: transfers)
+        if !selectedCurrencies.isEmpty {
+            combined = combined.filter { selectedCurrencies.contains($0.currency) }
+        }
+        records = sortMode.sorted(combined)
     }
 
     func exportCSV() throws -> URL {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        var csv = "日期,账户,类型,分类,金额,币种,备注\n"
-        for record in records {
-            let dateString = formatter.string(from: record.occurredAt)
-            let typeString: String
-            switch record.entryNature {
-            case .transaction(let kind):
-                switch kind {
-                case .income: typeString = "Income"
-                case .expense: typeString = "Expense"
-                case .fee: typeString = "Fee"
-                }
-            case .transfer:
-                typeString = "Transfer"
-            }
-            let amount = SettlementMath.decimal(fromMinorUnits: record.amountMinorUnits, scale: 2)
-            csv += "\(dateString),\(record.accountName),\(typeString),\(record.categoryName),\(amount),\(record.currency.rawValue),\(record.note.replacingOccurrences(of: ",", with: " "))\n"
-        }
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("PersonalCSV-\(UUID().uuidString).csv")
-        try csv.write(to: tempURL, atomically: true, encoding: .utf8)
-        return tempURL
-    }
-
-    private func mapTransaction(_ transaction: PersonalTransaction) -> PersonalRecordRowViewData? {
-        guard let account = store.account(with: transaction.accountId) else {
-            return nil
-        }
-        let category = store.categoryOption(for: transaction.categoryKey)
-        return PersonalRecordRowViewData(id: transaction.remoteId,
-                                         categoryKey: transaction.categoryKey,
-                                         categoryName: category?.localizedName ?? store.categoryName(for: transaction.categoryKey),
-                                         categoryColorHex: store.categoryColor(for: transaction.categoryKey).toHexRGB(),
-                                         systemImage: category?.systemImage ?? store.categoryIcon(for: transaction.categoryKey),
-                                         note: transaction.note,
-                                         amountMinorUnits: transaction.amountMinorUnits,
-                                         currency: account.currency,
-                                         occurredAt: transaction.occurredAt,
-                                         createdAt: transaction.createdAt,
-                                         accountName: account.name,
-                                         accountId: account.remoteId,
-                                         entryNature: .transaction(transaction.kind),
-                                         transferDescription: nil)
-    }
-
-    private func mapTransfer(_ transfer: AccountTransfer) -> PersonalRecordRowViewData? {
-        guard let fromAccount = store.account(with: transfer.fromAccountId),
-              let toAccount = store.account(with: transfer.toAccountId) else {
-            return nil
-        }
-        let direction = String(format: L.personalTransferDirection.localized, fromAccount.name, toAccount.name)
-        return PersonalRecordRowViewData(id: transfer.remoteId,
-                                         categoryKey: "transfer",
-                                         categoryName: L.personalTransferTitle.localized,
-                                         systemImage: "arrow.left.arrow.right",
-                                         note: transfer.note,
-                                         amountMinorUnits: -transfer.amountFromMinorUnits,
-                                         currency: fromAccount.currency,
-                                         occurredAt: transfer.occurredAt,
-                                         createdAt: transfer.createdAt,
-                                         accountName: fromAccount.name,
-                                         accountId: fromAccount.remoteId,
-                                         entryNature: .transfer,
-                                         transferDescription: direction)
-    }
-
-    private func sort(records: [PersonalRecordRowViewData]) -> [PersonalRecordRowViewData] {
-        switch sortMode {
-        case .occurredAt:
-            return records.sorted { lhs, rhs in
-                if lhs.occurredAt == rhs.occurredAt { return lhs.createdAt > rhs.createdAt }
-                return lhs.occurredAt > rhs.occurredAt
-            }
-        case .createdAt:
-            return records.sorted { lhs, rhs in rhs.createdAt < lhs.createdAt }
-        }
+        // 导出前按当前筛选重新取一次，保证文件和界面一致
+        try reload()
+        let range = effectiveDateRange()
+        let lastDay = calendar.date(byAdding: .day, value: -1, to: range.upperBound) ?? range.upperBound
+        return try CSVFile.write(rows: CSVFile.personalRows(records),
+                                 name: "\(L.personalHomeTitle.localized) \(CSVFile.day(range.lowerBound)) - \(CSVFile.day(lastDay))")
     }
 
     func delete(recordId: UUID) async {
@@ -176,7 +115,7 @@ final class PersonalCSVExportViewModel: ObservableObject {
             try store.deleteTransactionsOrTransfers(ids: [recordId])
             await refresh()
         } catch {
-            print("Delete failed: \(error)")
+            lastError = error.localizedDescription
         }
     }
 }

@@ -19,15 +19,6 @@ enum Haptics {
         }
     }
 
-    static func lightImpact() {
-        if supportsHaptics {
-            let g = UIImpactFeedbackGenerator(style: .light)
-            g.impactOccurred()
-        } else {
-            // no-op on unsupported devices
-        }
-    }
-
     static func vibrate() {
         if supportsHaptics {
             let g = UINotificationFeedbackGenerator()

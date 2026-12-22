@@ -138,11 +138,25 @@ struct QRCodeScannerView: View {
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var hasScanned = false
+    @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
     
     var body: some View {
         NavigationStack {
+            Group {
+            if cameraAccess == .denied || cameraAccess == .restricted {
+                ContentUnavailableView {
+                    Label(L.qrcodeCameraError.localized, systemImage: "camera.fill")
+                } description: {
+                    Text(L.qrcodeCameraDenied.localized)
+                } actions: {
+                    Button(L.openSettings.localized) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
+            } else if cameraAccess == .authorized {
             ZStack {
                 QRCodeScannerRepresentable(
+                    isScanningEnabled: !hasScanned,
                     onScanSuccess: { code in
                         guard !hasScanned else { return }
                         hasScanned = true
@@ -176,6 +190,14 @@ struct QRCodeScannerView: View {
                     Spacer()
                 }
             }
+            } else {
+                Color.black.ignoresSafeArea()
+            }
+            }
+            .task {
+                guard cameraAccess == .notDetermined else { return }
+                cameraAccess = await AVCaptureDevice.requestAccess(for: .video) ? .authorized : .denied
+            }
             .navigationTitle(L.qrcodeScannerTitle.localized)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -208,17 +230,22 @@ struct QRCodeScannerView: View {
 // MARK: - UIKit 二维码扫描器封装
 
 struct QRCodeScannerRepresentable: UIViewControllerRepresentable {
+    /// 扫到无效二维码并关闭提示后重新开始扫描
+    var isScanningEnabled: Bool = true
     let onScanSuccess: (String) -> Void
     let onError: (String) -> Void
     
     func makeUIViewController(context: Context) -> QRCodeScannerViewController {
         let scanner = QRCodeScannerViewController()
         scanner.onScanSuccess = onScanSuccess
-        scanner.onError = onError
+        // 相机在页面创建过程中就可能报错，等这一轮界面更新结束再弹提示
+        scanner.onError = { message in DispatchQueue.main.async { onError(message) } }
         return scanner
     }
     
-    func updateUIViewController(_ uiViewController: QRCodeScannerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: QRCodeScannerViewController, context: Context) {
+        uiViewController.setScanningEnabled(isScanningEnabled)
+    }
 }
 
 class QRCodeScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
@@ -226,6 +253,19 @@ class QRCodeScannerViewController: UIViewController, AVCaptureMetadataOutputObje
     var previewLayer: AVCaptureVideoPreviewLayer!
     var onScanSuccess: ((String) -> Void)?
     var onError: ((String) -> Void)?
+    private var isScanningEnabled = true
+    
+    /// 每次扫到二维码后会停止相机；重新允许扫描时恢复（仅在相机已成功初始化时）
+    func setScanningEnabled(_ enabled: Bool) {
+        guard enabled != isScanningEnabled else { return }
+        isScanningEnabled = enabled
+        guard enabled, let session = captureSession, !session.inputs.isEmpty else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            if !session.isRunning {
+                session.startRunning()
+            }
+        }
+    }
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -234,7 +274,7 @@ class QRCodeScannerViewController: UIViewController, AVCaptureMetadataOutputObje
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        if captureSession?.isRunning == false {
+        if let session = captureSession, !session.inputs.isEmpty, !session.isRunning {
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 self?.captureSession?.startRunning()
             }

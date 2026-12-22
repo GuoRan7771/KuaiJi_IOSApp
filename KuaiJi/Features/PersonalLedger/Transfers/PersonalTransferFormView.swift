@@ -9,14 +9,16 @@ struct PersonalTransferFormHost: View {
     @StateObject private var viewModel: PersonalTransferFormViewModel
     var onDismiss: () -> Void
 
-    init(root: PersonalLedgerRootViewModel, onDismiss: @escaping () -> Void) {
-        _viewModel = StateObject(wrappedValue: root.makeTransferFormViewModel())
+    init(root: PersonalLedgerRootViewModel, transferId: UUID? = nil, onDismiss: @escaping () -> Void) {
+        _viewModel = StateObject(wrappedValue: root.makeTransferFormViewModel(transferId: transferId))
         self.onDismiss = onDismiss
     }
 
     var body: some View {
         NavigationStack {
             PersonalTransferFormView(viewModel: viewModel, onDone: onDismiss)
+                .navigationTitle(L.personalTransferTitle.localized)
+                .navigationBarTitleDisplayMode(.inline)
         }
         .scrollDismissesKeyboard(.interactively)
         .dismissKeyboardOnTap()
@@ -31,11 +33,13 @@ struct PersonalTransferFormView: View {
         Form {
             Section(header: Text(L.personalTransferAccounts.localized)) {
                 Picker(L.personalTransferFrom.localized, selection: $viewModel.fromAccountId) {
+                    if viewModel.fromAccountId == nil { Text("—").tag(nil as UUID?) }
                     ForEach(viewModel.accounts) { account in
                         Text(account.name).tag(account.remoteId as UUID?)
                     }
                 }
                 Picker(L.personalTransferTo.localized, selection: $viewModel.toAccountId) {
+                    if viewModel.toAccountId == nil { Text("—").tag(nil as UUID?) }
                     ForEach(viewModel.accounts) { account in
                         Text(account.name).tag(account.remoteId as UUID?)
                     }
@@ -43,41 +47,17 @@ struct PersonalTransferFormView: View {
             }
             Section(header: Text(L.personalTransferAmount.localized)) {
                 TextField(L.personalFieldAmount.localized, text: $viewModel.amountText)
-                    .keyboardType(.decimalPad)
-                    .onChange(of: viewModel.amountText) { oldValue, newValue in
-                        let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
-                        if validated != newValue { viewModel.amountText = validated }
-                    }
-                TextField(L.personalFieldFXRate.localized,
-                          text: $viewModel.fxRateText,
-                          prompt: Text(viewModel.fxRatePlaceholder).foregroundStyle(.secondary))
-                    .keyboardType(.decimalPad)
-                    .onChange(of: viewModel.fxRateText) { oldValue, newValue in
-                        let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 6, locale: .current, oldValue: oldValue)
-                        if validated != newValue { viewModel.fxRateText = validated }
-                    }
-                    .disabled(!viewModel.fxRateEditable)
-                    .allowsHitTesting(viewModel.fxRateEditable)
-                    .opacity(viewModel.fxRateEditable ? 1 : 0.6)
+                    .decimalInput($viewModel.amountText)
                 if viewModel.fxRateEditable {
-                    HStack(spacing: 8) {
-                        Text(viewModel.fxInfoText)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L.personalTransferInvert.localized) {
-                            viewModel.invertFXRate()
-                        }
-                        .font(.caption)
-                    }
+                    FXRateFields(rateText: $viewModel.fxRateText,
+                                 placeholder: viewModel.fxRatePlaceholder,
+                                 info: viewModel.fxInfoText,
+                                 onInvert: viewModel.invertFXRate)
                 }
                 TextField(L.personalTransferFee.localized,
                           text: $viewModel.feeText,
                           prompt: Text(viewModel.feePlaceholder).foregroundStyle(.secondary))
-                    .keyboardType(.decimalPad)
-                    .onChange(of: viewModel.feeText) { oldValue, newValue in
-                        let validated = NumberParsing.validateDecimalInput(newValue, maxDecimalPlaces: 2, locale: .current, oldValue: oldValue)
-                        if validated != newValue { viewModel.feeText = validated }
-                    }
+                    .decimalInput($viewModel.feeText)
                 Picker(L.personalTransferFeeSide.localized, selection: $viewModel.selectedFeeSide) {
                     Text(L.personalTransferFeeFrom.localized).tag(PersonalTransferFeeSide.from)
                     Text(L.personalTransferFeeTo.localized).tag(PersonalTransferFeeSide.to)
@@ -93,25 +73,7 @@ struct PersonalTransferFormView: View {
         .background(Color.appBackground)
         .tint(Color.appTextPrimary)
         .dismissKeyboardOnTap()
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button(L.cancel.localized, action: onDone)
-            }
-            ToolbarItem(placement: .confirmationAction) {
-                if viewModel.isSaving {
-                    ProgressView()
-                } else {
-                    Button(L.save.localized) {
-                        Task {
-                            let success = await viewModel.submit()
-                            if success { onDone() }
-                        }
-                    }
-                }
-            }
-        }
-        .alert(viewModel.errorMessage ?? "", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { _ in viewModel.errorMessage = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .saveToolbar(isSaving: viewModel.isSaving, submit: viewModel.submit, onDone: onDone)
+        .errorAlert($viewModel.errorMessage)
     }
 }

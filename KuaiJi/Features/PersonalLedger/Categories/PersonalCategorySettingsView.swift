@@ -14,16 +14,20 @@ struct ColorEditingTarget: Identifiable {
 
 struct PersonalCategorySettingsView: View {
     @StateObject private var viewModel: PersonalCategorySettingsViewModel
-    @State private var showingForm = false
-    @State private var editingDraft = PersonalCategoryDraft()
+    @State private var form: FormTarget?
     @State private var pendingDeleteId: UUID?
     @State private var colorEditingTarget: ColorEditingTarget?
     @State private var showReassignOptions = false
     @State private var showCategoryPicker = false
     @State private var categoryToDelete: PersonalCategoryRowViewData?
 
-    init(viewModel: PersonalCategorySettingsViewModel) {
-        _viewModel = StateObject(wrappedValue: viewModel)
+    private struct FormTarget: Identifiable {
+        let id = UUID()
+        var draft: PersonalCategoryDraft
+    }
+
+    init(viewModel: @autoclosure @escaping () -> PersonalCategorySettingsViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {
@@ -63,8 +67,7 @@ struct PersonalCategorySettingsView: View {
                         .padding(.vertical, 6)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            editingDraft = viewModel.makeDraft(for: category.id)
-                            showingForm = true
+                            form = FormTarget(draft: viewModel.makeDraft(for: category.id))
                         }
                         .swipeActions {
                             Button(role: .destructive) {
@@ -79,8 +82,7 @@ struct PersonalCategorySettingsView: View {
                                 Label(L.delete.localized, systemImage: "trash")
                             }
                             Button {
-                                editingDraft = viewModel.makeDraft(for: category.id)
-                                showingForm = true
+                                form = FormTarget(draft: viewModel.makeDraft(for: category.id))
                             } label: {
                                 Label(L.edit.localized, systemImage: "pencil")
                             }
@@ -90,8 +92,7 @@ struct PersonalCategorySettingsView: View {
                 }
 
                 Button {
-                    editingDraft = viewModel.makeDraft()
-                    showingForm = true
+                    form = FormTarget(draft: viewModel.makeDraft())
                 } label: {
                     Label(L.personalCategoriesAdd.localized, systemImage: "plus")
                 }
@@ -101,8 +102,8 @@ struct PersonalCategorySettingsView: View {
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
         .navigationTitle(L.personalCategoriesManage.localized)
-        .sheet(isPresented: $showingForm) {
-            PersonalCategoryFormView(draft: editingDraft,
+        .sheet(item: $form) { target in
+            PersonalCategoryFormView(draft: target.draft,
                                      expenseOptions: viewModel.systemExpenseOptions) { draft in
                 viewModel.save(draft: draft)
             }
@@ -110,9 +111,7 @@ struct PersonalCategorySettingsView: View {
         .sheet(item: $colorEditingTarget) { target in
             SystemCategoryColorEditor(target: target, viewModel: viewModel)
         }
-        .alert(viewModel.lastError ?? "", isPresented: Binding(get: { viewModel.lastError != nil }, set: { _ in viewModel.lastError = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .errorAlert($viewModel.lastError)
         .alert(L.delete.localized, isPresented: Binding(get: { pendingDeleteId != nil }, set: { _ in pendingDeleteId = nil })) {
             Button(L.cancel.localized, role: .cancel) { pendingDeleteId = nil }
             Button(L.delete.localized, role: .destructive) {
@@ -146,7 +145,7 @@ struct PersonalCategorySettingsView: View {
         } message: {
             Text(L.personalCategoryDeleteHasTransactions.localized)
         }
-        .sheet(isPresented: $showCategoryPicker) {
+        .sheet(isPresented: $showCategoryPicker, onDismiss: { categoryToDelete = nil }) {
             if let category = categoryToDelete {
                 CategoryReassignmentPicker(viewModel: viewModel, kind: category.kind, currentCategoryId: category.id) { selectedKey in
                     viewModel.delete(id: category.id, reassignTo: selectedKey)
@@ -218,7 +217,7 @@ struct PersonalCategorySettingsView: View {
         switch category.kind {
         case .expense:
             if let mapped = category.mappedSystemCategory {
-                return L.personalCategoriesMappingValue.localized(mapped.localizedName)
+                return L.personalCategoriesMappingValue.localized(mapped.displayName)
             } else {
                 return L.personalCategoriesMappingNone.localized
             }
@@ -285,6 +284,8 @@ struct PersonalCategoryFormView: View {
                         Text(L.personalTypeIncome.localized).tag(PersonalTransactionKind.income)
                     }
                     .pickerStyle(.segmented)
+                    // 已有的分类不能在收入和支出之间换，否则名下的记录会对不上
+                    .disabled(draft.id != nil)
                 }
                 .listRowBackground(Color.appSurface)
 

@@ -69,25 +69,7 @@ final class PersonalRecordTemplatesViewModel: ObservableObject {
     }
 
     private func rebuildTemplates() {
-        templates = store.recordTemplates.map { template in
-            let accountName: String?
-            if let id = template.accountId, let account = store.account(with: id) {
-                accountName = account.name
-            } else {
-                accountName = nil
-            }
-            let category = store.categoryOption(for: template.categoryKey)
-            return PersonalRecordTemplateViewData(id: template.remoteId,
-                                                  name: template.name,
-                                                  accountId: template.accountId,
-                                                  accountName: accountName,
-                                                  amountMinorUnits: template.amountMinorUnits,
-                                                  currency: template.currency,
-                                                  categoryKey: template.categoryKey,
-                                                  categoryName: category?.localizedName ?? (template.categoryKey.isEmpty ? L.personalTemplatesNoCategory.localized : template.categoryKey),
-                                                  systemImage: category?.systemImage ?? store.categoryIcon(for: template.categoryKey),
-                                                  note: template.note)
-        }
+        templates = store.recordTemplates.map { store.row(for: $0) }
     }
 }
 
@@ -138,7 +120,10 @@ final class PersonalRecordTemplateFormViewModel: ObservableObject {
         subscribeToStore()
     }
 
+    private var hasSaved = false
+
     func save() async -> Bool {
+        guard !isSaving, !hasSaved else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
@@ -159,6 +144,7 @@ final class PersonalRecordTemplateFormViewModel: ObservableObject {
                                                     categoryKey: categoryKey,
                                                     note: cleanedNote.isEmpty ? nil : cleanedNote)
             _ = try store.saveTemplate(input)
+            hasSaved = true
             return true
         } catch {
             errorMessage = error.localizedDescription
@@ -168,7 +154,7 @@ final class PersonalRecordTemplateFormViewModel: ObservableObject {
 
     private static func decimalString(from minorUnits: Int) -> String {
         let decimal = SettlementMath.decimal(fromMinorUnits: minorUnits, scale: 2)
-        return NSDecimalNumber(decimal: decimal).stringValue
+        return NumberParsing.editableString(from: decimal)
     }
 
     private func reloadCategories() {

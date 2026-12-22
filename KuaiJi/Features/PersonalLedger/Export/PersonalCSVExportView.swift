@@ -6,49 +6,45 @@
 //
 
 import SwiftUI
-import UIKit
-
-private enum ShareSheet {
-    static func present(url: URL) {
-        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
-              let root = scene.windows.first?.rootViewController else { return }
-        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        root.present(controller, animated: true)
-    }
-}
 
 // MARK: - Personal CSV Export UI
 
 struct PersonalCSVExportView: View {
     @ObservedObject var root: PersonalLedgerRootViewModel
     @StateObject var viewModel: PersonalCSVExportViewModel
-    @State private var showingRecordForm = false
-    @State private var editingRecord: PersonalRecordRowViewData?
+    /// 左栏已经有同样的「+」时（个人账本的两栏）不再放一个。
+    var showsCreateButton = true
+    @State private var entrySheet: PersonalEntrySheetTarget?
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             PersonalCSVExportContent(viewModel: viewModel, store: root.store, onEdit: { record in
-                editingRecord = record
+                entrySheet = .edit(record)
             })
-            FloatingActionButton(systemImage: "plus") {
-                showingRecordForm = true
+            if showsCreateButton {
+                FloatingActionButton(systemImage: "plus") {
+                    entrySheet = .newRecord
+                }
+                .padding(.trailing, 24)
+                .padding(.bottom, 24)
             }
-            .padding(.trailing, 24)
-            .padding(.bottom, 24)
         }
         .navigationTitle(L.personalExportCSV.localized)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showingRecordForm) {
-            PersonalRecordFormHost(root: root, existing: nil) {
-                showingRecordForm = false
+        // 两栏时在左边记了一笔，右边的列表跟着更新
+        .onReceive(root.store.$activeAccounts.dropFirst().receive(on: RunLoop.main)) { _ in
+            Task { await viewModel.refresh() }
+        }
+        .sheet(item: $entrySheet) { target in
+            PersonalEntrySheet(root: root, target: target) {
+                entrySheet = nil
                 Task { await viewModel.refresh() }
             }
         }
-        .sheet(item: $editingRecord) { record in
-            PersonalRecordFormHost(root: root, existing: record) {
-                editingRecord = nil
-                Task { await viewModel.refresh() }
-            }
+        .alert(L.personalExportFailed.localized, isPresented: Binding(get: { viewModel.lastError != nil }, set: { _ in viewModel.lastError = nil })) {
+            Button(L.ok.localized, action: {})
+        } message: {
+            Text(viewModel.lastError ?? "")
         }
     }
 }
@@ -173,6 +169,7 @@ private struct PersonalCSVExportContent: View {
             }
         }
         .listStyle(.insetGrouped)
+        .contentMargins(.bottom, 88, for: .scrollContent)
         .scrollContentBackground(.hidden)
         .background(Color.appBackground)
         .toolbar {
@@ -185,7 +182,7 @@ private struct PersonalCSVExportContent: View {
                     }
                     .pickerStyle(.inline)
                 } label: {
-                    Image(systemName: "arrow.up.arrow.down")
+                    Label(L.personalSortTitle.localized, systemImage: "arrow.up.arrow.down")
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -193,11 +190,13 @@ private struct PersonalCSVExportContent: View {
                     do {
                         let url = try viewModel.exportCSV()
                         ShareSheet.present(url: url)
-                    } catch { }
+                    } catch {
+                        viewModel.lastError = error.localizedDescription
+                    }
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    Label(L.personalExportCSV.localized, systemImage: "square.and.arrow.up")
                 }
-                .accessibilityLabel(Text(L.personalExportCSV.localized))
+                .disabled(viewModel.records.isEmpty)
             }
         }
     }

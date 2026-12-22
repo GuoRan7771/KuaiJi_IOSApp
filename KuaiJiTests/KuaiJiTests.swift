@@ -54,8 +54,8 @@ struct SettlementAlgorithmTests {
         let result = try SettlementCalculator.computeNetBalances(ledgerCurrency: .eur,
                                                                   expenses: [expense],
                                                                   settings: defaultSettings)
-        #expect(result.count == 1)
-        #expect(result[bob] == 7_500)
+        // 请客交易不改变余额，仅记录流水（见 SettlementCalculator.computeNetBalances）
+        #expect(result.isEmpty)
     }
 
     @Test("四人不同权重")
@@ -72,9 +72,9 @@ struct SettlementAlgorithmTests {
         let result = try SettlementCalculator.computeNetBalances(ledgerCurrency: .eur,
                                                                   expenses: [expense],
                                                                   settings: defaultSettings)
-        #expect(result[alice] == -90_000) // 180 -> weights total 4 => alice owes 90
-        #expect(result[bob] == -45_000)
-        #expect(result[chloe] == 135_000)
+        #expect(result[alice] == -9_000) // 180 -> weights total 4 => alice owes 90
+        #expect(result[bob] == -4_500)
+        #expect(result[chloe] == 13_500)
         #expect(result[dylan] == nil)
     }
 

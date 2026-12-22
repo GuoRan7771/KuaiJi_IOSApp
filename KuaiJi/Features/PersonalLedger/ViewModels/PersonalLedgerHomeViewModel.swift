@@ -10,37 +10,20 @@ import SwiftUI
 
 @MainActor
 final class PersonalLedgerHomeViewModel: ObservableObject {
-    enum RecordSortMode: CaseIterable {
-        case occurred
-        case created
-
-        var displayTitle: String {
-            switch self {
-            case .occurred: return L.personalSortOccurred.localized
-            case .created: return L.personalSortCreated.localized
-            }
-        }
-    }
-
     @Published var selectedMonth: Date
     @Published private(set) var overview = PersonalOverviewState()
     @Published private(set) var todayRecords: [PersonalRecordRowViewData] = []
     @Published private(set) var isLoading = false
     @Published var lastErrorMessage: String?
-    @Published var recordSortMode: RecordSortMode = .occurred
 
     private let store: PersonalLedgerStore
     private let calendar: Calendar
     private var minAvailableMonth: Date
     private var maxAvailableMonth: Date
     private var cancellables: Set<AnyCancellable> = []
-    private var cachedRange: ClosedRange<Date>?
-    private var cachedYearMonths: [PersonalYearMonth] = []
     @Published private(set) var availableMonths: [PersonalYearMonth] = []
     @Published private(set) var isLoadingArchive = false
     @Published private(set) var archiveError: String?
-    // Removed: totalsByMonth cache (no longer used by the archive screen)
-
     var displayCurrency: CurrencyCode { store.safePrimaryDisplayCurrency() }
 
     init(store: PersonalLedgerStore) {
@@ -54,13 +37,6 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
         self.maxAvailableMonth = calendar.date(byAdding: .month, value: 12, to: currentMonth) ?? currentMonth
         subscribeToStore()
         Task { await refresh() }
-        $recordSortMode
-            .dropFirst()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                Task { await self?.refresh() }
-            }
-            .store(in: &cancellables)
     }
 
     var canGoToPreviousMonth: Bool {
@@ -73,14 +49,11 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
         return calendar.startOfMonth(for: next) <= maxAvailableMonth
     }
 
-    func toggleSortMode() {
-        recordSortMode = recordSortMode == .occurred ? .created : .occurred
-    }
-
     func refresh() async {
         isLoading = true
         defer { isLoading = false }
         do {
+            try extendAvailableMonths()
             let includeFees = store.safeCountFeeInStats()
             var entries: [PersonalOverviewEntry] = []
             if let interval = calendar.dateInterval(of: .month, for: selectedMonth) {
@@ -142,13 +115,21 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
                                                      minimumAmountMinor: nil,
                                                      maximumAmountMinor: nil,
                                                      keyword: nil)
-            var rows = try store.records(filter: monthlyFilter).compactMap(mapTransaction(_:))
-            let transfers = try store.transfers(in: monthlyRange).compactMap(mapTransfer(_:))
+            var rows = try store.records(filter: monthlyFilter).compactMap { store.row(for: $0) }
+            let transfers = try store.transfers(in: monthlyRange).compactMap { store.row(for: $0) }
             rows.append(contentsOf: transfers)
-            todayRecords = Array(sort(records: rows).prefix(5))
+            todayRecords = Array(PersonalAllRecordsViewModel.SortMode.occurredAt.sorted(rows).prefix(5))
         } catch {
             lastErrorMessage = error.localizedDescription
         }
+    }
+
+    /// 至少能翻前后 12 个月；有更早或更晚的记录时，一直能翻到那里。
+    private func extendAvailableMonths() throws {
+        let current = calendar.startOfMonth(for: Date())
+        let bounds = try store.personalDataBounds()
+        minAvailableMonth = min(calendar.date(byAdding: .month, value: -12, to: current) ?? current, bounds.lowerBound)
+        maxAvailableMonth = max(calendar.date(byAdding: .month, value: 12, to: current) ?? current, bounds.upperBound)
     }
 
     func changeMonth(by offset: Int) {
@@ -164,11 +145,6 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
         Task { await refresh() }
     }
 
-    func setSelectedMonth(_ date: Date) {
-        let normalized = calendar.startOfMonth(for: date)
-        selectedMonth = normalized
-    }
-
     func prepareArchive() {
         isLoadingArchive = true
         archiveError = nil
@@ -176,26 +152,19 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
             do {
                 let bounds = try store.personalDataBounds()
                 await MainActor.run {
-                    self.cachedRange = bounds
-                    self.cachedYearMonths = makeYearMonths(range: bounds)
-                    self.availableMonths = self.cachedYearMonths
+                    self.availableMonths = makeYearMonths(range: bounds)
                     self.isLoadingArchive = false
                 }
             } catch {
                 let month = calendar.startOfMonth(for: selectedMonth)
-                let range = month...month
                 await MainActor.run {
-                    self.cachedRange = range
-                    self.cachedYearMonths = makeYearMonths(range: range)
-                    self.availableMonths = self.cachedYearMonths
+                    self.availableMonths = makeYearMonths(range: month...month)
                     self.archiveError = error.localizedDescription
                     self.isLoadingArchive = false
                 }
             }
         }
     }
-
-    // Removed: totals(for:) (no longer needed by the archive screen)
 
     private func makeYearMonths(range: ClosedRange<Date>) -> [PersonalYearMonth] {
         var months: [PersonalYearMonth] = []
@@ -220,59 +189,6 @@ final class PersonalLedgerHomeViewModel: ObservableObject {
                 Task { await self.refresh() }
             }
             .store(in: &cancellables)
-    }
-
-    private func mapTransaction(_ transaction: PersonalTransaction) -> PersonalRecordRowViewData? {
-        guard let account = store.account(with: transaction.accountId) else {
-            return nil
-        }
-        let category = store.categoryOption(for: transaction.categoryKey)
-        return PersonalRecordRowViewData(id: transaction.remoteId,
-                                         categoryKey: transaction.categoryKey,
-                                         categoryName: category?.localizedName ?? store.categoryName(for: transaction.categoryKey),
-                                         categoryColorHex: store.categoryColor(for: transaction.categoryKey).toHexRGB(),
-                                         systemImage: category?.systemImage ?? store.categoryIcon(for: transaction.categoryKey),
-                                         note: transaction.note,
-                                         amountMinorUnits: transaction.amountMinorUnits,
-                                         currency: account.currency,
-                                         occurredAt: transaction.occurredAt,
-                                         createdAt: transaction.createdAt,
-                                         accountName: account.name,
-                                         accountId: account.remoteId,
-                                         entryNature: .transaction(transaction.kind),
-                                         transferDescription: nil)
-    }
-
-    private func mapTransfer(_ transfer: AccountTransfer) -> PersonalRecordRowViewData? {
-        guard let fromAccount = store.account(with: transfer.fromAccountId),
-              let toAccount = store.account(with: transfer.toAccountId) else {
-            return nil
-        }
-        let direction = String(format: L.personalTransferDirection.localized, fromAccount.name, toAccount.name)
-        return PersonalRecordRowViewData(id: transfer.remoteId,
-                                         categoryKey: "transfer",
-                                         categoryName: L.personalTransferTitle.localized,
-                                         systemImage: "arrow.left.arrow.right",
-                                         note: transfer.note,
-                                         amountMinorUnits: -transfer.amountFromMinorUnits,
-                                         currency: fromAccount.currency,
-                                         occurredAt: transfer.occurredAt,
-                                         createdAt: transfer.createdAt,
-                                         accountName: fromAccount.name,
-                                         accountId: fromAccount.remoteId,
-                                         entryNature: .transfer,
-                                         transferDescription: direction)
-    }
-
-    private func sort(records: [PersonalRecordRowViewData]) -> [PersonalRecordRowViewData] {
-        records.sorted { lhs, rhs in
-            let lhsKey = recordSortMode == .occurred ? lhs.occurredAt : lhs.createdAt
-            let rhsKey = recordSortMode == .occurred ? rhs.occurredAt : rhs.createdAt
-            if lhsKey == rhsKey {
-                return lhs.createdAt > rhs.createdAt
-            }
-            return lhsKey > rhsKey
-        }
     }
 }
 

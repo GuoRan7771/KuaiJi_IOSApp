@@ -30,13 +30,6 @@ struct PersonalStatsView: View {
             case .income: return Color(red: 0.20, green: 0.62, blue: 0.46)
             }
         }
-
-        var secondaryColor: Color {
-            switch self {
-            case .expense: return Color(red: 0.97, green: 0.44, blue: 0.51)
-            case .income: return Color(red: 0.37, green: 0.77, blue: 0.55)
-            }
-        }
     }
 
     private var filteredBreakdown: [PersonalStatsCategoryShare] {
@@ -262,7 +255,7 @@ struct PersonalStatsView: View {
                     SectorMark(angle: .value("Amount", Double(item.amountMinorUnits)),
                                innerRadius: .ratio(0.62),
                                angularInset: 1)
-                        .foregroundStyle(viewModel.categoryColor(for: item.categoryKey))
+                        .foregroundStyle(viewModel.categoryColor(for: item.categoryKey, focus: focus.categoryFocus))
                 }
                 .chartLegend(.hidden)
                 .frame(width: 200, height: 200)
@@ -273,7 +266,10 @@ struct PersonalStatsView: View {
                         .foregroundStyle(.secondary)
                     Text(formattedAmount(totalForFocus, currency: viewModel.selectedCurrency))
                         .font(.headline.weight(.semibold))
-                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        // 圆环中间的空洞直径约 124
+                        .frame(maxWidth: 108)
                 }
             }
         }
@@ -318,19 +314,19 @@ struct PersonalStatsView: View {
     }
 
     private func categoryRow(for item: PersonalStatsCategoryShare) -> some View {
-        let color = viewModel.categoryColor(for: item.categoryKey)
+        let color = viewModel.categoryColor(for: item.categoryKey, focus: focus.categoryFocus)
         let share = totalForFocus > 0 ? Double(item.amountMinorUnits) / Double(totalForFocus) : 0
         return HStack(spacing: 16) {
             ZStack {
                 Circle()
                     .fill(color.opacity(0.15))
                     .frame(width: 46, height: 46)
-                Image(systemName: viewModel.categoryIcon(for: item.categoryKey))
+                Image(systemName: viewModel.categoryIcon(for: item.categoryKey, focus: focus.categoryFocus))
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(color)
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(viewModel.categoryName(for: item.categoryKey))
+                Text(viewModel.categoryName(for: item.categoryKey, focus: focus.categoryFocus))
                     .font(.headline)
                 Text(L.personalStatsRecordCount.localized(item.transactionCount))
                     .font(.caption)
@@ -373,7 +369,7 @@ struct PersonalStatsView: View {
     private static let quarterHeaderFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = .autoupdatingCurrent
-        formatter.dateFormat = "QQQ y"
+        formatter.setLocalizedDateFormatFromTemplate("yQQQ")
         return formatter
     }()
 
@@ -441,7 +437,7 @@ struct PersonalStatsView: View {
                 HStack(spacing: 16) {
                     observationItem(title: L.personalStatsObservationSavings.localized,
                                     value: formattedAmount(savings, currency: viewModel.selectedCurrency),
-                                    color: Color.appSuccess)
+                                    color: savings < 0 ? Color.appDanger : Color.appSuccess)
                     
                     observationItem(title: L.personalStatsObservationSavingsRate.localized,
                                     value: formatPercent(savingsRate),
@@ -483,6 +479,8 @@ struct PersonalStatsView: View {
             Text(value)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -500,8 +498,8 @@ private extension PersonalStatsView.Focus {
 struct PersonalStatsCategoryRecordsView: View {
     @StateObject private var viewModel: PersonalStatsCategoryRecordsViewModel
 
-    init(viewModel: PersonalStatsCategoryRecordsViewModel) {
-        _viewModel = StateObject(wrappedValue: viewModel)
+    init(viewModel: @autoclosure @escaping () -> PersonalStatsCategoryRecordsViewModel) {
+        _viewModel = StateObject(wrappedValue: viewModel())
     }
 
     var body: some View {
@@ -528,9 +526,7 @@ struct PersonalStatsCategoryRecordsView: View {
         .navigationTitle(viewModel.categoryName)
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.refresh() }
-        .alert(viewModel.lastError ?? "", isPresented: Binding(get: { viewModel.lastError != nil }, set: { _ in viewModel.lastError = nil })) {
-            Button(L.ok.localized, action: {})
-        }
+        .errorAlert($viewModel.lastError)
     }
 
     private var headerView: some View {
@@ -572,7 +568,7 @@ struct PersonalStatsCategoryRecordsView: View {
     private static let quarterFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = .autoupdatingCurrent
-        formatter.dateFormat = "QQQ y"
+        formatter.setLocalizedDateFormatFromTemplate("yQQQ")
         return formatter
     }()
 

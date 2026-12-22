@@ -136,6 +136,33 @@ final class PersonalLedgerStore: ObservableObject {
         return preferences.fxRates[currency]
     }
 
+    /// 1 单位 `source` 等于多少 `target`。只有知道两边对主币种的汇率时才给得出；不知道就返回 nil，由用户填写，绝不按 1:1 猜。
+    func exchangeRate(from source: CurrencyCode, to target: CurrencyCode) -> Decimal? {
+        guard source != target else { return 1 }
+        guard let sourceRate = rateToPrimary(source), let targetRate = rateToPrimary(target) else { return nil }
+        return sourceRate / targetRate
+    }
+
+    private func rateToPrimary(_ currency: CurrencyCode) -> Decimal? {
+        if currency == safePrimaryDisplayCurrency() { return 1 }
+        if let stored = safeFXRate(for: currency), stored > 0 { return stored }
+        if let fallback = safeDefaultFXRate(), fallback > 0 { return fallback }
+        return nil
+    }
+
+    /// 记住用户刚填的汇率，下次同样的币种直接作为默认值。
+    func rememberExchangeRate(_ rate: Decimal, from source: CurrencyCode, to target: CurrencyCode) throws {
+        guard rate > 0, source != target else { return }
+        let primary = safePrimaryDisplayCurrency()
+        if source == primary {
+            try updatePreferences { $0.fxRates[target] = 1 / rate }
+        } else if target == primary {
+            try updatePreferences { $0.fxRates[source] = rate }
+        } else if let targetRate = safeFXRate(for: target), targetRate > 0 {
+            try updatePreferences { $0.fxRates[source] = rate * targetRate }
+        }
+    }
+
     // MARK: - Categories
 
     func refreshCustomCategories() throws {
@@ -159,7 +186,7 @@ final class PersonalLedgerStore: ObservableObject {
         if let id = input.id, let existing = try findCategory(by: id) {
             category = existing
         } else {
-            let sortIndex = input.sortIndex ?? customCategories.filter { $0.kind == input.kind }.count
+            let sortIndex = input.sortIndex ?? ((customCategories.filter { $0.kind == input.kind }.map(\.sortIndex).max() ?? -1) + 1)
             category = PersonalCategoryDefinition(key: UUID().uuidString,
                                                   name: trimmedName,
                                                   kind: input.kind,
@@ -200,6 +227,10 @@ final class PersonalLedgerStore: ObservableObject {
             transaction.categoryKey = newKey
             transaction.updatedAt = Date.now
         }
+        for template in recordTemplates where template.categoryKey == oldKey {
+            template.categoryKey = newKey
+            template.updatedAt = Date.now
+        }
         try context.save()
         objectWillChange.send()
     }
@@ -216,9 +247,18 @@ final class PersonalLedgerStore: ObservableObject {
 
     func deleteCategory(id: UUID) throws {
         guard let category = try findCategory(by: id) else { return }
+        // 还指着这个分类的模版和默认值一起清掉，否则界面上会露出内部编号
+        for template in recordTemplates where template.categoryKey == category.key {
+            template.categoryKey = ""
+            template.updatedAt = Date.now
+        }
+        ensurePreferencesConsistency()
+        if preferences.lastUsedCategoryKey == category.key { preferences.lastUsedCategoryKey = nil }
+        if preferences.defaultFeeCategoryKey == category.key { preferences.defaultFeeCategoryKey = nil }
         context.delete(category)
         try context.save()
         try refreshCustomCategories()
+        try refreshTemplates()
         objectWillChange.send()
     }
 
@@ -249,6 +289,14 @@ final class PersonalLedgerStore: ObservableObject {
         return visibleSystem + custom
     }
 
+    /// 收入和支出里都有 "investment"，知道类型时按类型查，才不会把收入显示成支出的分类。
+    func categoryOption(for key: String, kind: PersonalTransactionKind) -> PersonalCategoryOption? {
+        if let system = PersonalCategoryOption.defaultCategories(for: kind).first(where: { $0.key == key }) {
+            return applySystemOverrides(to: system)
+        }
+        return categoryOption(for: key)
+    }
+
     func categoryOption(for key: String) -> PersonalCategoryOption? {
         if let custom = customCategories.first(where: { $0.key == key }) {
             return makeOption(from: custom)
@@ -260,7 +308,10 @@ final class PersonalLedgerStore: ObservableObject {
     }
 
     func categoryName(for key: String) -> String {
-        categoryOption(for: key)?.localizedName ?? key
+        if let option = categoryOption(for: key) { return option.localizedName }
+        // 自定义分类的 key 是内部编号，分类已不存在时不能直接显示出来
+        if key.isEmpty || UUID(uuidString: key) != nil { return L.personalTemplatesNoCategory.localized }
+        return key
     }
 
     func categoryColor(for key: String) -> Color {
@@ -394,7 +445,8 @@ final class PersonalLedgerStore: ObservableObject {
                                       balanceMinorUnits: balanceMinor,
                                       note: draft.note,
                                       status: draft.status,
-                                      creditLimitMinorUnits: creditMinor)
+                                      creditLimitMinorUnits: creditMinor,
+                                      sortIndex: ((activeAccounts + archivedAccounts).map(\.sortIndex).max() ?? -1) + 1)
         context.insert(account)
         try context.save()
         try refreshAccounts()
@@ -446,13 +498,32 @@ final class PersonalLedgerStore: ObservableObject {
         try refreshAccounts()
     }
 
+    /// 这个账户名下有多少笔记录和转账；大于 0 时界面会建议归档而不是删除。
+    func entryCount(forAccount id: UUID) throws -> Int {
+        let records = try context.fetchCount(FetchDescriptor<PersonalTransaction>(predicate: #Predicate { $0.accountId == id }))
+        let transfers = try context.fetchCount(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.fromAccountId == id || $0.toAccountId == id }))
+        return records + transfers
+    }
+
+    /// 删除账户和它名下的记录、转账。转账另一头的账户余额不变：那笔钱确实转过。
     func deleteAccount(id: UUID) throws {
         guard let account = try findAccount(by: id) else { throw PersonalLedgerError.accountNotFound }
+        ensurePreferencesConsistency()
+        for transaction in try context.fetch(FetchDescriptor<PersonalTransaction>(predicate: #Predicate { $0.accountId == id })) {
+            try removeTransaction(transaction)
+        }
+        for transfer in try context.fetch(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.fromAccountId == id || $0.toAccountId == id })) {
+            context.delete(transfer)
+        }
+        for template in recordTemplates where template.accountId == id {
+            template.accountId = nil
+        }
         if preferences.lastUsedAccountId == account.remoteId {
             preferences.lastUsedAccountId = nil
         }
         context.delete(account)
         try context.save()
+        try refreshTemplates()
         try refreshAccounts()
     }
 
@@ -519,7 +590,7 @@ final class PersonalLedgerStore: ObservableObject {
                                               currency: input.currency,
                                               categoryKey: trimmedCategory,
                                               note: input.note,
-                                              sortIndex: recordTemplates.count)
+                                              sortIndex: (recordTemplates.map(\.sortIndex).max() ?? -1) + 1)
             context.insert(template)
         }
 
@@ -580,6 +651,8 @@ final class PersonalLedgerStore: ObservableObject {
             throw PersonalLedgerError.amountMustBePositive
         }
         guard let account = try findAccount(by: accountId) else { throw PersonalLedgerError.accountNotFound }
+        // 在修改任何数据之前确保偏好对象有效（重建时会立即保存）
+        ensurePreferencesConsistency()
         let amountMinor = SettlementMath.minorUnits(from: input.amount, scale: 2)
 
         let transaction: PersonalTransaction
@@ -611,6 +684,7 @@ final class PersonalLedgerStore: ObservableObject {
         transaction.updatedAt = Date.now
 
         try adjustBalance(for: transaction, revert: false)
+        try syncOwningTransferFee(with: transaction)
         preferences.lastUsedAccountId = account.remoteId
         preferences.lastUsedCategoryKey = input.categoryKey
         try context.save()
@@ -624,8 +698,7 @@ final class PersonalLedgerStore: ObservableObject {
         let descriptor = FetchDescriptor<PersonalTransaction>(predicate: predicate)
         let transactions = try context.fetch(descriptor)
         for transaction in transactions {
-            try adjustBalance(for: transaction, revert: true)
-            context.delete(transaction)
+            try removeTransaction(transaction)
         }
         try context.save()
         try refreshAccounts()
@@ -642,8 +715,7 @@ final class PersonalLedgerStore: ObservableObject {
             let txDescriptor = FetchDescriptor<PersonalTransaction>(predicate: txPredicate)
             let transactions = try context.fetch(txDescriptor)
             for transaction in transactions {
-                try adjustBalance(for: transaction, revert: true)
-                context.delete(transaction)
+                try removeTransaction(transaction)
             }
         }
 
@@ -662,6 +734,43 @@ final class PersonalLedgerStore: ObservableObject {
         try refreshAccounts()
     }
 
+    /// 删除一笔记录并退回余额；如果它是某笔转账的手续费，同时清掉转账上的手续费，避免以后删转账时再退一次。
+    private func removeTransaction(_ transaction: PersonalTransaction) throws {
+        try adjustBalance(for: transaction, revert: true)
+        if transaction.kind == .fee {
+            let feeId: UUID? = transaction.remoteId
+            let owners = try context.fetch(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.feeTransactionId == feeId }))
+            owners.forEach(clearFee)
+        }
+        context.delete(transaction)
+    }
+
+    /// 单独编辑了转账的手续费记录：转账上的手续费跟着变；改成了别的类型或别的账户就不再算这笔转账的手续费。
+    private func syncOwningTransferFee(with transaction: PersonalTransaction) throws {
+        let feeId: UUID? = transaction.remoteId
+        for transfer in try context.fetch(FetchDescriptor<AccountTransfer>(predicate: #Predicate { $0.feeTransactionId == feeId })) {
+            let side: PersonalTransferFeeSide
+            if transaction.kind == .fee, transaction.accountId == transfer.fromAccountId {
+                side = .from
+            } else if transaction.kind == .fee, transaction.accountId == transfer.toAccountId {
+                side = .to
+            } else {
+                clearFee(of: transfer)
+                continue
+            }
+            transfer.feeMinorUnits = transaction.amountMinorUnits
+            transfer.feeChargedOn = side
+            transfer.feeCurrency = currency(for: transaction.accountId)
+        }
+    }
+
+    private func clearFee(of transfer: AccountTransfer) {
+        transfer.feeTransactionId = nil
+        transfer.feeMinorUnits = nil
+        transfer.feeCurrency = nil
+        transfer.feeChargedOn = nil
+    }
+
     private func findTransaction(by id: UUID) throws -> PersonalTransaction? {
         let predicate = #Predicate<PersonalTransaction> { $0.remoteId == id }
         var descriptor = FetchDescriptor<PersonalTransaction>(predicate: predicate)
@@ -671,6 +780,8 @@ final class PersonalLedgerStore: ObservableObject {
 
     private func adjustBalance(for transaction: PersonalTransaction, revert: Bool) throws {
         guard let account = try findAccount(by: transaction.accountId) else {
+            // 账户已被删除：没有余额可以退回，但记录本身仍要能删除或改到别的账户
+            if revert { return }
             throw PersonalLedgerError.accountNotFound
         }
         let sign: Int = revert ? -1 : 1
@@ -681,15 +792,6 @@ final class PersonalLedgerStore: ObservableObject {
             account.balanceMinorUnits -= sign * transaction.amountMinorUnits
         }
         account.updatedAt = Date.now
-    }
-
-    func todayTransactions(limit: Int) throws -> [PersonalTransaction] {
-        let now = Date()
-        guard let dayRange = calendar.dateInterval(of: .day, for: now) else { return [] }
-        let records = try records(filter: PersonalRecordFilter(dateRange: dayRange.start...dayRange.end,
-                                                               kinds: [.income, .expense]))
-            .sorted(by: { $0.occurredAt > $1.occurredAt })
-        return Array(records.prefix(limit))
     }
 
     func records(filter: PersonalRecordFilter) throws -> [PersonalTransaction] {
@@ -722,15 +824,11 @@ final class PersonalLedgerStore: ObservableObject {
         if let keyword = filter.keyword?.lowercased(), !keyword.isEmpty {
             results = results.filter {
                 $0.note.lowercased().contains(keyword) ||
-                $0.categoryKey.lowercased().contains(keyword)
+                categoryName(for: $0.categoryKey).lowercased().contains(keyword) ||
+                (account(with: $0.accountId)?.name.lowercased().contains(keyword) ?? false)
             }
         }
         return results
-    }
-
-    func transfers(on date: Date) throws -> [AccountTransfer] {
-        guard let dayRange = calendar.dateInterval(of: .day, for: date) else { return [] }
-        return try transfers(in: dayRange.start...dayRange.end)
     }
 
     func transfers(in dateRange: ClosedRange<Date>?) throws -> [AccountTransfer] {
@@ -773,7 +871,7 @@ final class PersonalLedgerStore: ObservableObject {
         var income = 0
         for transaction in transactions {
             let currency = currency(for: transaction.accountId)
-            let converted = convertToDisplay(minorUnits: transaction.amountMinorUnits, currency: currency, fxRate: transaction.fxRate)
+            let converted = convertToDisplay(transaction, accountCurrency: currency)
             switch transaction.kind {
             case .income:
                 income += converted
@@ -789,14 +887,20 @@ final class PersonalLedgerStore: ObservableObject {
     }
 
     func personalDataBounds() throws -> ClosedRange<Date> {
-        let transactionDescriptor = FetchDescriptor<PersonalTransaction>(sortBy: [SortDescriptor(\.occurredAt, order: .forward)])
-        let transactions = try context.fetch(transactionDescriptor)
-        let transferDescriptor = FetchDescriptor<AccountTransfer>(sortBy: [SortDescriptor(\.occurredAt, order: .forward)])
-        let transfers = try context.fetch(transferDescriptor)
-        let earliestTransaction = transactions.first?.occurredAt
-        let latestTransaction = transactions.last?.occurredAt
-        let earliestTransfer = transfers.first?.occurredAt
-        let latestTransfer = transfers.last?.occurredAt
+        func edgeTransaction(_ order: SortOrder) throws -> Date? {
+            var descriptor = FetchDescriptor<PersonalTransaction>(sortBy: [SortDescriptor(\.occurredAt, order: order)])
+            descriptor.fetchLimit = 1
+            return try context.fetch(descriptor).first?.occurredAt
+        }
+        func edgeTransfer(_ order: SortOrder) throws -> Date? {
+            var descriptor = FetchDescriptor<AccountTransfer>(sortBy: [SortDescriptor(\.occurredAt, order: order)])
+            descriptor.fetchLimit = 1
+            return try context.fetch(descriptor).first?.occurredAt
+        }
+        let earliestTransaction = try edgeTransaction(.forward)
+        let latestTransaction = try edgeTransaction(.reverse)
+        let earliestTransfer = try edgeTransfer(.forward)
+        let latestTransfer = try edgeTransfer(.reverse)
 
         let candidates = [earliestTransaction, latestTransaction, earliestTransfer, latestTransfer].compactMap { $0 }
         guard let minDate = candidates.min(), let maxDate = candidates.max() else {
@@ -821,6 +925,15 @@ final class PersonalLedgerStore: ObservableObject {
         guard let fromAccount = try findAccount(by: fromId), let toAccount = try findAccount(by: toId) else {
             throw PersonalLedgerError.accountNotFound
         }
+        if let fee = input.feeAmount, fee > 0 {
+            guard let side = input.feeSide else { throw PersonalLedgerError.invalidFeeSide }
+            let feeCurrency = side == .from ? fromAccount.currency : toAccount.currency
+            if let specified = input.feeCurrency, specified != feeCurrency {
+                throw PersonalLedgerError.invalidFeeCurrency
+            }
+        }
+        // 在修改任何数据之前确保偏好对象有效（重建时会立即保存）
+        ensurePreferencesConsistency()
 
         let amountFromMinor = SettlementMath.minorUnits(from: input.amountFrom, scale: 2)
         let converted = input.amountFrom * input.fxRate
@@ -884,7 +997,7 @@ final class PersonalLedgerStore: ObservableObject {
                                                      categoryKey: preferences.defaultFeeCategoryKey ?? "fees",
                                                      amountMinorUnits: feeMinor,
                                                      occurredAt: input.occurredAt,
-                                                     note: input.note.isEmpty ? "Transfer fee" : input.note)
+                                                     note: input.note.isEmpty ? L.personalTransferFee.localized : input.note)
                 if let feeTransaction {
                     context.insert(feeTransaction)
                 }
@@ -895,7 +1008,7 @@ final class PersonalLedgerStore: ObservableObject {
                 feeTransaction.categoryKey = preferences.defaultFeeCategoryKey ?? "fees"
                 feeTransaction.amountMinorUnits = feeMinor
                 feeTransaction.occurredAt = input.occurredAt
-                feeTransaction.note = input.note.isEmpty ? "Transfer fee" : input.note
+                feeTransaction.note = input.note.isEmpty ? L.personalTransferFee.localized : input.note
                 feeTransaction.updatedAt = Date.now
                 transfer.feeTransactionId = feeTransaction.remoteId
             }
@@ -933,30 +1046,25 @@ final class PersonalLedgerStore: ObservableObject {
     }
 
     private func revertTransferEffects(_ transfer: AccountTransfer) throws {
-        guard let fromAccount = try findAccount(by: transfer.fromAccountId),
-              let toAccount = try findAccount(by: transfer.toAccountId) else {
-            throw PersonalLedgerError.accountNotFound
-        }
-        fromAccount.balanceMinorUnits += transfer.amountFromMinorUnits
-        toAccount.balanceMinorUnits -= transfer.amountToMinorUnits
-        if let feeMinor = transfer.feeMinorUnits,
-           let side = transfer.feeChargedOn {
-            if let feeId = transfer.feeTransactionId, let feeTransaction = try findTransaction(by: feeId) {
+        // 其中一个账户可能已被删除：只退回还在的那个账户
+        let fromAccount = try findAccount(by: transfer.fromAccountId)
+        let toAccount = try findAccount(by: transfer.toAccountId)
+        fromAccount?.balanceMinorUnits += transfer.amountFromMinorUnits
+        toAccount?.balanceMinorUnits -= transfer.amountToMinorUnits
+        if let feeId = transfer.feeTransactionId {
+            // 手续费记录已不存在时，它的金额在删除那笔记录时就退回了
+            if let feeTransaction = try findTransaction(by: feeId) {
                 try adjustBalance(for: feeTransaction, revert: true)
                 context.delete(feeTransaction)
-            } else {
-                let account = (side == .from) ? fromAccount : toAccount
-                account.balanceMinorUnits += feeMinor
             }
+        } else if let feeMinor = transfer.feeMinorUnits, let side = transfer.feeChargedOn {
+            let account = (side == .from) ? fromAccount : toAccount
+            account?.balanceMinorUnits += feeMinor
         }
-        transfer.feeTransactionId = nil
-        transfer.feeMinorUnits = nil
-        transfer.feeCurrency = nil
-        transfer.feeChargedOn = nil
-        fromAccount.updatedAt = Date.now
-        toAccount.updatedAt = Date.now
+        clearFee(of: transfer)
+        fromAccount?.updatedAt = Date.now
+        toAccount?.updatedAt = Date.now
     }
-
 
     func currency(for accountId: UUID) -> CurrencyCode {
         if let cached = activeAccounts.first(where: { $0.remoteId == accountId }) {
@@ -983,6 +1091,17 @@ final class PersonalLedgerStore: ObservableObject {
             return fallback
         }
         return 1
+    }
+
+    /// 把一笔记录换算成主币种。记录里的 fxRate 是「输入币种 → 账户币种」，不能直接当「账户币种 → 主币种」用；
+    /// 只有输入币种就是主币种时，才能用它反算。
+    func convertToDisplay(_ transaction: PersonalTransaction, accountCurrency: CurrencyCode) -> Int {
+        var rate: Decimal?
+        if let entered = transaction.fxRate, entered > 0,
+           transaction.displayCurrency == safePrimaryDisplayCurrency() {
+            rate = 1 / entered
+        }
+        return convertToDisplay(minorUnits: transaction.amountMinorUnits, currency: accountCurrency, fxRate: rate)
     }
 
     func convertToDisplay(minorUnits: Int, currency: CurrencyCode, fxRate: Decimal?) -> Int {

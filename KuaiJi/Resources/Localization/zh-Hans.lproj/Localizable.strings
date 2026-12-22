@@ -17,7 +17,6 @@
 "tab.settings" = "设置";
 
 /* 账本列表 */
-"ledgers.title" = "共享账本";
 "ledgers.pageTitle" = "共享账本";
 "ledgers.new" = "新建";
 "ledgers.recentUpdates" = "最近更新";
@@ -43,27 +42,16 @@
 
 /* 账本详情 */
 "ledger.totalSpent" = "总支出";
-"ledger.members" = "成员";
-"ledger.netAmount" = "净额";
 "ledger.addExpense" = "添加支出";
-"ledger.viewRecords" = "查看流水";
-"ledger.generatePlan" = "生成最少转账方案";
-"ledger.member" = "成员 %@";
-"ledger.balances" = "净额";
 
 /* 添加支出 */
 "expense.title" = "新增支出";
 "expense.basicInfo" = "基本信息";
 "expense.purpose" = "用途";
-"expense.purposePlaceholder" = "如：晚餐 / 打车";
-"income.source" = "来源";
 "expense.date" = "日期";
 "expense.amount" = "金额";
 "expense.category" = "分类";
-"expense.participants" = "参与人：%@";
-"expense.noMembers" = "暂无成员";
 "expense.splitMethod" = "分账方式";
-"expense.preview" = "应付预览";
 
 /* 分账方式 */
 "split.meAllAA" = "我付·所有人AA";
@@ -104,11 +92,9 @@
 "category.other" = "其他";
 
 /* 结算 */
-"settlement.title" = "结算方案";
 "settlement.currentNet" = "当前净额";
 "settlement.minTransfers" = "最少转账";
 "settlement.allSettled" = "所有人已结清";
-"settlement.transfer" = "%@ → %@";
 
 /* 流水记录 */
 "records.title" = "流水记录";
@@ -128,8 +114,6 @@
 /* 设置 */
 "settings.title" = "设置";
 "settings.language" = "语言";
-"settings.languageLabel" = "语言";
-"settings.languageDesc" = "点击前往系统设置更改语言";
 "settings.quickActionSection" = "快速操作";
 "settings.defaultLedger" = "默认账本";
 "settings.defaultLedgerNone" = "未设置";
@@ -139,12 +123,10 @@
 "settings.exportData" = "全数据导出";
 "settings.exportDataDesc" = "导出所有数据到文件进行备份";
 "settings.importData" = "全数据导入";
-"settings.importDataDesc" = "从备份文件恢复数据";
 "settings.exportSharedCSV" = "导出共享账本CSV";
 "settings.exportSharedCSV.emptyTitle" = "暂无共享账本";
 "settings.exportSharedCSV.emptyMessage" = "请先创建共享账本后再导出。";
 "settings.exportSharedCSV.notFound" = "未找到所选的共享账本。";
-"settings.exportSuccess" = "导出成功";
 "settings.exportError" = "导出失败";
 "settings.exportErrorMessage" = "无法创建导出文件";
 "settings.importSuccess" = "导入成功";
@@ -185,12 +167,6 @@
 "quickAction.backupReminder" = "要删掉我了吗，记得备份数据！";
 "quickAction.personalSubtitle" = "个人账本";
 
-/* 语言选项 */
-"language.system" = "跟随系统";
-"language.chinese" = "中文 (简体)";
-"language.english" = "English";
-"language.french" = "Français";
-
 /* 联系页面 */
 "contact.author" = "Guo";
 "contact.email" = "rangertars777@gmail.com";
@@ -200,7 +176,6 @@
 "contact.email.subtitle" = "反馈与支持";
 "contact.rednote.subtitle" = "小红书主页";
 "contact.github.subtitle" = "源代码";
-"contact.support.subtitle" = "隐私说明与技术支持";
 
 /* 首次设置 */
 "onboarding.title" = "设置个人资料";
@@ -209,13 +184,8 @@
 "onboarding.namePlaceholder" = "请输入姓名或昵称";
 "onboarding.nameFooter" = "用于在账本中识别您的身份（必填）";
 "onboarding.currencySection" = "常用货币";
-"onboarding.currencyPicker" = "选择常用货币";
 "onboarding.currencyFooter" = "设置您最常使用的货币类型";
-"onboarding.currency.cny" = "¥ CNY";
-"onboarding.currency.usd" = "$ USD";
-"onboarding.currency.eur" = "€ EUR";
 "onboarding.avatarSection" = "选择头像";
-"onboarding.currentAvatar" = "当前头像";
 "onboarding.avatarFooter" = "从 Emoji 中选择一个喜欢的头像";
 "onboarding.allEmojis" = "全部 Emoji";
 "onboarding.startButton" = "开始使用";
@@ -264,7 +234,6 @@
 "ledger.card.allButton" = "全部";
 "ledger.card.noRecords" = "暂无流水记录";
 "ledger.card.memberTotalSpent" = "总支出";
-"ledger.card.viewTransferPlan" = "查看转账方案";
 "ledger.card.clearBalances" = "一键清账";
 
 /* 清账功能 */
@@ -277,7 +246,6 @@
 "allMembers.totalSpent" = "总支出";
 
 /* 支出验证 */
-"expense.validation.minAmount" = "金额必须大于 %@，且每人至少需分摊 0.01";
 "expense.optionalFields" = "用途、日期和分类为可选项，未填写将使用默认值";
 
 /* 错误 */
@@ -295,29 +263,14 @@
 "default.clearBalanceNote" = "根据转账方案自动生成的清账记录";
 
 /* 数据同步 */
-"sync.title" = "附近设备同步";
-"sync.menuTitle" = "附近设备同步";
-"sync.importantWarning" = "⚠️ 重要警告";
 "sync.warningTitle" = "同步警告";
 "sync.warningMessage" = "\n同步会硬合并所有支出记录，本App无法自动去重\n\n同步前请确认同一笔支出仅在一台设备上记录";
 "sync.warningConfirm" = "我已知晓，继续";
 "sync.warningConfirmNoRemind" = "我已知晓，不再提醒";
-"sync.warning1" = "同步会硬合并所有支出记录";
-"sync.warning2" = "请确保同一笔支出仅在一台设备上记录";
-"sync.warning3" = "重复记录会导致账目错误";
-"sync.warning4" = "同步后无法自动去重";
-"sync.recommendation" = "建议：同步前与朋友确认谁记录了哪些支出";
-"sync.status" = "连接状态";
-"sync.discovering" = "正在搜索附近设备";
-"sync.notStarted" = "未开始搜索";
-"sync.connectedDevices" = "已连接 %d 台设备";
 "sync.nearbyDevices" = "附近的设备";
 "sync.noDevicesFound" = "未发现设备";
 "sync.connect" = "连接";
-"sync.startDiscovery" = "开始搜索设备";
-"sync.stopDiscovery" = "停止搜索";
 "sync.startSync" = "开始同步";
-"sync.confirmStart" = "我已知晓，开始同步";
 "sync.resultTitle" = "同步结果";
 "sync.result.addedLedgers" = "新增账本: %d";
 "sync.result.updatedLedgers" = "更新账本: %d";
@@ -329,7 +282,6 @@
 "sync.deviceConnected" = "已连接";
 "sync.currentDevice" = "当前设备";
 "sync.shareLedger" = "共享账本";
-"sync.completed" = "同步完成";
 "sync.waitingResponse" = "已发送数据到 %d 台设备\n正在等待接收对方数据...";
 "sync.bidirectionalComplete" = "双向同步完成";
 "sync.receivedFrom" = "从 %@ 接收：";
@@ -372,19 +324,16 @@
 "guide.sample.amount1" = "¥1,250";
 "guide.sample.amount2" = "¥580";
 
-
 "tab.personalLedger" = "个人账本";
 "personal.homeTitle" = "个人账本";
 "personal.todayTitle" = "记录";
 "personal.todayEmpty" = "今天还没有记录";
 "personal.deleteConfirm" = "确定要删除所选记录吗？";
-"personal.thisMonth" = "本月";
 "personal.monthlyExpense" = "本月支出";
 "personal.monthlyIncome" = "本月收入";
 "personal.archive.title" = "全部月份";
 "personal.archive.loading" = "正在加载月份";
 "personal.archive.empty" = "暂无记录";
-"personal.archive.viewRecords" = "查看记录";
 "personal.detail.section" = "记录详情";
 "personal.detail.category" = "分类";
 "personal.detail.account" = "账户";
@@ -402,15 +351,9 @@
 "personal.field.fxRate" = "汇率";
 "personal.field.date" = "时间";
 "personal.field.note" = "备注";
-"personal.field.attachment" = "附件";
-"personal.field.pickPhoto" = "添加照片";
 "personal.allRecords.title" = "全部记录";
 "personal.filter.title" = "筛选";
 "personal.filter.from" = "从";
-"personal.filter.to" = "到";
-"personal.filter.keyword" = "关键字";
-"personal.filter.min" = "最小金额";
-"personal.filter.max" = "最大金额";
 "personal.export.failed" = "导出失败";
 "personal.accounts.summary" = "汇总";
 "personal.netWorth" = "净资产";
@@ -455,27 +398,16 @@
 "personal.stats.observation.expenseRate" = "消费率";
 "personal.stats.observation.help.title" = "指标说明";
 "personal.stats.observation.help.message" = "储蓄金额 = 总收入 - 总支出\n储蓄率 = 储蓄金额 ÷ 总收入\n消费率 = 总支出 ÷ 总收入\n(理想情况下：消费率 + 储蓄率 ≈ 1)\n\n增长率 = (本期金额 - 上期金额) ÷ |上期金额|\n用于对比当前周期与上一周期的收支变化情况。";
-"personal.stats.chart.share" = "占比";
-"personal.stats.chart.income" = "收入";
-"personal.stats.chart.expense" = "支出";
-"personal.stats.chart.date" = "日期";
-"personal.stats.chart.category" = "分类";
-"personal.stats.chart.amount" = "金额";
 "personal.stats.focus.expense" = "支出";
 "personal.stats.focus.income" = "收入";
 "personal.stats.empty" = "当前周期暂无数据";
 "personal.stats.recordCount" = "共 %d 笔";
 "personal.settings.title" = "个人账本设置";
 "personal.primaryCurrency" = "展示币种";
-"personal.fxSource" = "汇率来源";
-"personal.fxPrecision" = "汇率小数位：%@ 位";
-"personal.fxDefaultRate" = "默认汇率";
-"personal.defaultFee" = "默认手续费";
 "personal.fxPlaceholder" = "汇率（默认%@）";
 "personal.feePlaceholder" = "手续费（默认%@）";
 "personal.feeInclude" = "手续费计入统计";
 "personal.accounts.manage" = "账户管理";
-"personal.usage.scenarios" = "使用场景";
 "personal.usage.philosophy" = "设计理念";
 "personal.usage.flows.title" = "推荐使用流程";
 "personal.usage.flow1" = "两个人线下 AA 分账";
@@ -515,7 +447,6 @@
 "personal.usage.design3" = "完全离线，本地存储，可备份和恢复。";
 "personal.usage.design4" = "点对点同步，隐私可控；需要遵守“同一消费只记录一次”。";
 "personal.usage.design5" = "免费、纯净，无广告，欢迎通过“支持我”打赏。";
-"personal.data.section" = "个人账本数据";
 "personal.exportCSV" = "导出个人账本CSV";
 "personal.export.until" = "截止到";
 "personal.clearData" = "抹掉个人账本数据";
@@ -524,10 +455,6 @@
 "personal.clear.success" = "已清空个人账本";
 "personal.clear.successMessage" = "所有个人账本数据已删除";
 "personal.clear.failed" = "清空失败";
-"personal.fxSource.manual" = "手动";
-"personal.fxSource.fixed" = "固定值";
-"personalFXSourceManual" = "手动";
-"personalFXSourceFixed" = "固定值";
 "personal.field.name" = "账户名称";
 "personal.field.balance" = "初始余额";
 "personal.accountStatus" = "状态";
@@ -559,12 +486,10 @@
 "personal.sort.created" = "按记录时间";
 "personal.transfer.title" = "转账";
 "personal.transfer.direction" = "%@ → %@";
-"personal.transfer.directionTitle" = "方向";
 "personal.transfer.invert" = "反转";
 "personal.transfer.feeHint" = "手续费将从所选承担方账户扣除，并按该账户币种计价；如不确定，可留空后再补记。";
 "personal.transfer.fxInfo" = "1 %@ = %@ %@";
 "personal.conversionFeeNote" = "换汇手续费";
-"personal.export.hint" = "同时导出个人账本 CSV。";
 "personal.clear.hint" = "将个人账本账户与记录全部删除（不影响共享账本）。";
 "personal.saveAndShare" = "保存并计入";
 "personal.saveAndShare.sheetTitle" = "保存到共享账本";
@@ -580,7 +505,6 @@
 "personal.saveAndShare.missingCurrentUser" = "未找到当前用户信息，无法添加到共享账本";
 "personal.saveAndShare.membersMissing" = "该共享账本没有成员信息，无法完成分账";
 "personal.saveAndShare.invalidAmount" = "请输入有效的金额后再尝试保存";
-"personal.saveAndShare.openFullSplit" = "在共享账本中设置更多分账方式…";
 "personal.categories.manage" = "分类管理";
 "personal.categories.system" = "系统分类";
 "personal.categories.custom" = "自定义分类";
@@ -591,17 +515,12 @@
 "personal.categories.type" = "类型";
 "personal.categories.color" = "分类颜色";
 "personal.categories.icon" = "图标";
-"personal.categories.symbolPlaceholder" = "输入或选择 SF Symbol 名称";
-"personal.categories.symbolHint" = "使用系统 SF Symbols 图标，支持搜索或点击下方推荐分组。";
-"personal.categories.invalidSymbol" = "请输入有效的 SF Symbol 名称";
-"personal.categories.preview" = "预览：%@";
 "personal.categories.mapping" = "共享账本映射（可选）";
 "personal.categories.mappingHint" = "自定义分类仅用于个人账本，因为共享账本信息需要在用户之间同步，所以只能使用系统预设分类，因此当在个人账本中使用“保存并计入”功能时候，系统会根据你的选择把自定义分类映射到系统分类。如果你只使用个人账本的话您无需映射。";
 "personal.categories.mapping.none" = "未映射到系统分类";
 "personal.categories.mapping.value" = "映射：%@";
 "personal.category.mapping.title" = "设置分类映射";
 "personal.category.mapping.required" = "请先在设置 > 个人账本 > 分类管理中为该自定义标签选择系统分类映射，才能同步到共享账本。";
-"personal.categories.hide" = "在分类选择中隐藏";
 "personal.categories.hideHint" = "在个人账本中隐藏/显示";
 "personal.symbolGroup.common" = "常用";
 "personal.symbolGroup.life" = "生活";
@@ -609,45 +528,6 @@
 "personal.symbolGroup.finance" = "金融";
 "personal.symbolGroup.fun" = "娱乐";
 "personal.symbolGroup.work" = "工作";
-"personal.symbolName.tag" = "标签";
-"personal.symbolName.bookmark" = "书签";
-"personal.symbolName.bell" = "提醒";
-"personal.symbolName.calendar" = "日历";
-"personal.symbolName.tray" = "收件箱";
-"personal.symbolName.heart" = "健康/爱心";
-"personal.symbolName.leaf" = "绿色/植物";
-"personal.symbolName.cup" = "咖啡/茶饮";
-"personal.symbolName.house" = "住房";
-"personal.symbolName.cart" = "购物";
-"personal.symbolName.water" = "水电气";
-"personal.symbolName.car" = "汽车";
-"personal.symbolName.tram" = "地铁/公交";
-"personal.symbolName.bike" = "单车";
-"personal.symbolName.plane" = "航班";
-"personal.symbolName.fuel" = "加油";
-"personal.symbolName.suitcase" = "行李/出差";
-"personal.symbolName.map" = "地图/导航";
-"personal.symbolName.cash" = "现金";
-"personal.symbolName.card" = "银行卡";
-"personal.symbolName.dollar" = "货币";
-"personal.symbolName.chart" = "投资";
-"personal.symbolName.bitcoin" = "数字货币";
-"personal.symbolName.wallet" = "钱包";
-"personal.symbolName.giftcard" = "礼品卡";
-"personal.symbolName.game" = "游戏";
-"personal.symbolName.music" = "音乐";
-"personal.symbolName.film" = "影视";
-"personal.symbolName.ticket" = "票务";
-"personal.symbolName.sparkles" = "奖励/闪光";
-"personal.symbolName.palette" = "艺术/创作";
-"personal.symbolName.party" = "派对";
-"personal.symbolName.briefcase" = "工作";
-"personal.symbolName.laptop" = "电脑";
-"personal.symbolName.doc" = "文档";
-"personal.symbolName.persons" = "人际/社交";
-"personal.symbolName.paperclip" = "办公/文具";
-"personal.symbolName.hammer" = "工具/装修";
-"personal.symbolName.building" = "楼宇/房租";
 
 "income.source" = "收入来源";
 
@@ -659,7 +539,6 @@
 
 /* 支持我 */
 "support.title" = "支持我";
-"support.subtitle" = "谢谢你！";
 "support.disclaimer" = "我是一个独立开发者，我经常饿，等我吃饱了我就会更新功能，修bug，哈哈哈！";
 "support.noFeatureNote" = "该付费不解锁任何额外功能，不付费也可继续使用全部功能。";
 "support.coffee" = "咖啡";
@@ -668,23 +547,70 @@
 "support.purchase.title" = "打赏";
 "support.purchase.success" = "感谢你的支持！支付已完成。";
 "support.purchase.failed" = "支付失败，请稍后再试。";
-"support.purchase.cancelled" = "已取消支付。";
 "support.purchase.pending" = "支付处理中。如果开启了“家人共享-请求购买”，请等待批准。";
 "support.success" = "感谢你的支持！";
 
 /* 应用评分 */
-"rate.title" = "喜欢快记吗？";
-"rate.subtitle" = "给个评分或评论，能帮助更多朋友发现它。";
-"rate.inAppAction" = "在应用内快速评分";
-"rate.reviewPlaceholder" = "留下你喜欢的点或改进建议";
-"rate.copyHint" = "会自动复制文本，跳转 App Store 后直接粘贴即可提交。";
-"rate.writeReview" = "去 App Store 写评论";
-"rate.copied" = "已复制，去 App Store 粘贴即可。";
-"rate.storeMissing.title" = "暂时无法跳转 App Store";
-"rate.storeMissing.message" = "请在 Info.plist 中配置 APP_STORE_ID 后再试。";
 
 "personal.category.fees" = "手续费";
 
 "personal.category.delete.hasTransactions" = "该分类下包含账目，请选择处理方式";
 "personal.category.delete.moveToOther" = "移动到系统分类：其他";
 "personal.category.delete.selectNew" = "选择其他分类";
+
+/* Nearby sync connection */
+"sync.deviceConnecting" = "正在连接…";
+"sync.cellularHint" = "两台设备都使用蜂窝网络时，请保持 Wi-Fi 和蓝牙开关打开（无需连接任何 Wi-Fi 网络），并让两台设备靠近。只需在其中一台设备上点“连接”，首次连接可能需要十几秒。";
+"sync.discoveryFailed" = "无法搜索附近设备。请在“设置 › 隐私与安全性 › 本地网络”中允许本 App 访问，然后重新打开此页面。";
+"sync.waitingConfirmation" = "已回传本机数据，正在等待对方确认收到…";
+"sync.noReply" = "⚠️ 没有收到 %@ 的回传数据（连接已断开或超时）。本机数据已发出，可重新连接后再同步一次。";
+"sync.replyUnconfirmed" = "⚠️ 未能确认对方已收到回传数据。如果对方没有显示同步结果，请重新同步一次。";
+
+/* Shared expense validation */
+"expense.validation.noParticipants" = "请至少选择一位参与者";
+"expense.validation.amountTooSmall" = "金额太小！至少需要 %1$@ 才能让 %2$ld 位参与者每人分摊至少 0.01 元";
+
+/* Personal ledger errors (keys are the English source text) */
+"Account not found" = "未找到账户";
+"Transaction not found" = "未找到记录";
+"Transfer not found" = "未找到转账";
+"Template not found" = "未找到模版";
+"Category is required" = "必须选择分类";
+"Balance must be zero before deletion" = "删除前账户余额必须为零";
+"Account name already exists" = "账户名称已存在";
+"Account name is required" = "必须填写账户名称";
+"Source and target accounts must differ" = "转出账户和转入账户不能相同";
+"Exchange rate must be greater than zero" = "汇率必须大于 0";
+"Fee side is required when fee exists" = "填写手续费时需要选择手续费计入的账户";
+"Fee currency does not match account" = "手续费币种与账户币种不一致";
+
+"personal.sort.title" = "排序";
+
+/* Account deletion, debt and exchange rate */
+"personal.account.deleteArchiveInstead" = "归档（保留历史）";
+"personal.account.deleteHasRecords" = "这个账户有 %d 笔记录和转账。归档后账户不再出现，历史和统计都会保留；删除则会把这些记录一起永久删除。";
+"personal.account.deleteConfirm" = "确定要删除这个账户吗？";
+"personal.account.currentBalance" = "当前余额";
+"personal.account.debtHint" = "信用卡欠款请记为负数，点右侧的 ± 切换正负。";
+"personal.account.toggleSign" = "切换正负";
+"error.fxRate.required" = "请填写汇率：1 %@ 等于多少 %@";
+
+/* Empty states, friend deletion, storage and camera */
+"ledgers.empty" = "还没有共享账本";
+"ledgers.emptyDesc" = "先添加朋友，再点「+」新建一个账本。";
+"friends.empty" = "还没有朋友";
+"friends.emptyDesc" = "点「+」手动添加，或扫描朋友的二维码。";
+"friends.deleteConfirm.title" = "删除「%@」？";
+"friends.deleteBlocked.title" = "暂时不能删除";
+"friends.deleteBlocked.message" = "%@ 还在这些账本里：%@。删除后这些账目会对不上人，请先删除账本。";
+"createLedger.noFriends" = "还没有朋友。请先到「朋友」里添加，至少选一位才能创建账本。";
+"storage.warning.title" = "无法打开你的数据";
+"storage.warning.message" = "原来的数据没有被删除，但现在记的账不会保存。请先退出并重新打开 app；如果仍然出现，请重启手机或更新 app。";
+"support.loadFailed" = "暂时无法加载价格，请稍后再试。";
+"support.retry" = "重试";
+"qrcode.cameraDenied" = "请在系统设置里允许使用相机，才能扫描二维码。";
+"common.openSettings" = "打开设置";
+"csv.field.title" = "标题";
+"csv.field.payer" = "付款人";
+"csv.field.participants" = "参与者";
+"sync.errorCreateLedger" = "创建账本失败：%@";
